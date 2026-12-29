@@ -44,3 +44,9 @@ def test_a_missing_row_fails(tmp_path):
     done = check(edited(tmp_path, lambda lines: lines[:-1]))
     assert done.returncode != 0
     assert "287 rows" in done.stderr
+
+
+def test_a_nan_expected_value_fails(tmp_path):
+    done = check(edited(tmp_path, lambda lines: [lines[0], lines[1].replace(",14.30,", ",nan,"), *lines[2:]]))
+    assert done.returncode != 0
+    assert "100,none,1,1" in done.stderr
