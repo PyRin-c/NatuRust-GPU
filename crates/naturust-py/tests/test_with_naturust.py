@@ -19,11 +19,13 @@ def test_replaces_every_natupy_module(tmp_path):
     done = run(tmp_path, "a", "b", code=(
         "import sys\n"
         "sys.path.insert(0, 'src')\n"
-        "import natupy, natupy.model, natupy.drive, natupy.__main__, naturust, naturust.__main__\n"
+        "import naturust, naturust.__main__\n"
         "from natupy import SwayModel\n"
-        "print(SwayModel is naturust.SwayModel, natupy.model.SwayModel is naturust.SwayModel,\n"
-        "      natupy.drive.drive_from_poses is naturust.drive_from_poses,\n"
-        "      natupy.__main__.main is naturust.__main__.main, sys.argv[1:], __name__)\n"))
+        "from natupy.model import SwayModel as model_class\n"
+        "from natupy.drive import drive_from_poses\n"
+        "from natupy.__main__ import main\n"
+        "print(SwayModel is naturust.SwayModel, model_class is naturust.SwayModel,\n"
+        "      drive_from_poses is naturust.drive_from_poses, main is naturust.__main__.main, sys.argv[1:], __name__)\n"))
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "True True True True ['a', 'b'] __main__"
 
