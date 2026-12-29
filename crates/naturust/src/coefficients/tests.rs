@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::ptr;
 
-use super::{coefficients, Coefficients, OUTPUTS};
+use super::{case_len, coefficients, Coefficients, BINARY, HEADER, OUTPUTS};
 use crate::{Condition, Point, Volume};
 
 enum Json {
@@ -304,4 +304,13 @@ fn each_case_is_decoded_once_and_shared() {
         first,
         coefficients(Volume::Ml635_07, Condition::Bikini)
     ));
+}
+
+#[test]
+fn the_cases_fill_the_whole_file() {
+    let values: usize = Volume::ALL
+        .iter()
+        .flat_map(|&v| Condition::ALL.map(|c| case_len(v, c)))
+        .sum();
+    assert_eq!(BINARY.len(), HEADER + 8 * values);
 }
