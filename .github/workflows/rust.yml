@@ -35,7 +35,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        # macOS is left out while hosted runners are unavailable; restore with issue #34.
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -46,6 +47,13 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets
       - run: cargo test --locked --workspace
+      - name: crowd runs with --adult and exits 2 without it
+        shell: bash
+        run: |
+          cargo run --locked -p naturust --example crowd -- --adult --people 1 --frames 2
+          status=0
+          cargo run --locked -p naturust --example crowd -- --people 1 --frames 2 || status=$?
+          test "$status" -eq 2
       - run: cargo doc --locked --workspace --no-deps
 
   cli-matches-natupy:

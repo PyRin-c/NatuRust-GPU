@@ -499,6 +499,7 @@ CI の機械は時間が揺れるので、CI では大きな後退だけを検�
 
 - `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`、`cargo doc` が警告なしで成功します。
 - CI は Linux x86-64、macOS arm64、Windows x86-64 でテストします。Python 3.9 のジョブは `ubuntu-24.04` を使います。
+  GitHub の macOS ランナーが割り当てられないため、当面は macOS を CI から外し、マージの前に macOS の実機で確認します（Issue #34 で戻します）。
 - MSRV は `cargo +1.85 build --locked -p naturust -p naturust-cli` で確かめます。
 - `cargo package --workspace --exclude naturust-py` が成功します。wheel に、ライセンスの 2 ファイルが入っています。
 - 既存の Python の CI とルートの `tests/` を変えません。`naturust` の Python のテストは、別のジョブで実行します。
