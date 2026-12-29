@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/naturust", "crates/naturust-cli"]
+members = ["crates/naturust", "crates/naturust-cli", "crates/naturust-py"]
 
 [workspace.package]
 version = "0.1.0"

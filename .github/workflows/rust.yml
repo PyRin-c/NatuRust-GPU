@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: License copies match the repository root
         run: |
-          for crate in crates/naturust crates/naturust-cli; do
+          for crate in crates/naturust crates/naturust-cli crates/naturust-py; do
             cmp LICENSE "$crate/LICENSE"
             cmp THIRD_PARTY_NOTICES.md "$crate/THIRD_PARTY_NOTICES.md"
           done
