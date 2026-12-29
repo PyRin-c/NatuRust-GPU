@@ -60,18 +60,11 @@ impl Bounce {
 
 /// How `people` people are split between `threads` workers: contiguous, sizes differing by at
 /// most one, and no empty worker.
-pub fn worker_ranges(people: usize, threads: usize) -> Vec<Range<usize>> {
+pub fn worker_ranges(people: usize, threads: usize) -> impl ExactSizeIterator<Item = Range<usize>> {
     let workers = threads.clamp(1, people.max(1));
     let (size, extra) = (people / workers, people % workers);
-    let mut start = 0;
-    (0..workers)
-        .map(|k| {
-            let end = start + size + usize::from(k < extra);
-            let range = start..end;
-            start = end;
-            range
-        })
-        .collect()
+    let start = move |k: usize| k * size + k.min(extra);
+    (0..workers).map(move |k| start(k)..start(k + 1))
 }
 
 pub struct Crowd {

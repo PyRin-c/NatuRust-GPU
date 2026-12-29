@@ -172,7 +172,7 @@ fn main() -> ExitCode {
 mod tests {
     use super::crowd::{case, worker_ranges};
     use super::*;
-    use naturust::{Condition, Volume};
+    use naturust::{arm_swing, drive_from_poses, Condition, Options, SwayModel, Volume};
 
     fn args(s: &str) -> Result<Args, String> {
         parse(s.split_whitespace().map(OsString::from))
@@ -231,6 +231,33 @@ mod tests {
             assert_eq!(bits(&frame[0]), bits(&frame[72]), "frame {f}");
         }
         assert_ne!(bits(&frames[3][0]), bits(&frames[3][36]));
+    }
+
+    #[test]
+    fn the_loop_advances_one_entry_per_frame_and_wraps() {
+        // examples/bounce.py written out again, so the crowd is checked against it.
+        let phase = |i: usize| 2.0 * std::f64::consts::PI * 2.5 * i as f64 / 60.0;
+        let (positions, rotations): (Vec<_>, Vec<_>) = (0..24)
+            .map(|i| {
+                let yaw = 0.10 * phase(i).sin();
+                (
+                    [0.0, 1.19 + 0.04 * phase(i).cos(), 0.0],
+                    [
+                        [yaw.cos(), 0.0, yaw.sin()],
+                        [0.0, 1.0, 0.0],
+                        [-yaw.sin(), 0.0, yaw.cos()],
+                    ],
+                )
+            })
+            .unzip();
+        let drives = drive_from_poses(&positions, &rotations, 60.0, true).unwrap();
+        let mut left =
+            SwayModel::new(Volume::Ml100, Condition::None, true, Options::default()).unwrap();
+        for (f, frame) in run(1, 1, 26).iter().enumerate() {
+            let deg = 20.0 * phase(f % 24).sin();
+            let expected = left.step(1.0 / 60.0, &drives[f % 24], arm_swing(deg, -deg));
+            assert_eq!(frame[0][0], expected.unwrap(), "frame {f}");
+        }
     }
 
     #[test]
