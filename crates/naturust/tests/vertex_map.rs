@@ -353,3 +353,15 @@ fn default_options_follow_spec() {
         }
     );
 }
+
+#[test]
+fn rotated_zero_is_positive_zero_like_the_reference_sum() {
+    let rest = sparse_rest();
+    let far = [vertex_at(&rest, Point::N1, [0.0, 0.5, 0.0], 1.0)];
+    let map = VertexMap::new(&far, TIP, &rest, VertexMapOptions::default()).unwrap();
+    let r = [[-1.0, -0.5, -0.25], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let mut out = [[f64::NAN; 3]];
+    map.apply(&Points::from([[0.001; 3]; 19]), Some(&r), &mut out)
+        .unwrap();
+    assert_eq!(out[0].map(f64::to_bits), [0.0f64.to_bits(); 3]);
+}
