@@ -7,3 +7,14 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 exclude = ["tests/", "benches/"]
+
+[[example]]
+name = "crowd"
+test = true
+
+[dev-dependencies]
+criterion = { version = "0.5.1", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "perf"
+harness = false

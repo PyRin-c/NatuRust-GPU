@@ -35,7 +35,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        # macOS is left out while hosted runners are unavailable; restore with issue #34.
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -46,6 +47,13 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets
       - run: cargo test --locked --workspace
+      - name: crowd runs with --adult and exits 2 without it
+        shell: bash
+        run: |
+          cargo run --locked -p naturust --example crowd -- --adult --people 1 --frames 2
+          status=0
+          cargo run --locked -p naturust --example crowd -- --people 1 --frames 2 || status=$?
+          test "$status" -eq 2
       - run: cargo doc --locked --workspace --no-deps
 
   python:
@@ -55,8 +63,6 @@ jobs:
         include:
           - os: ubuntu-24.04  # newer images do not offer Python 3.9
             interpreters: python3.9 python3.13
-          - os: macos-latest
-            interpreters: python
           - os: windows-latest
             interpreters: python
     runs-on: ${{ matrix.os }}
@@ -77,6 +83,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: python -m pip install "maturin>=1.9.4,<2"
       - run: maturin build --release --locked -m crates/naturust-py/Cargo.toml -o dist
+      - name: Without NumPy, naturust imports and steps (C6), then the numpy extra and mypy for the rest
+        run: |
+          for py in ${{ matrix.interpreters }}; do
+            "$py" -m pip install pytest dist/naturust-*.whl
+            if "$py" -c "import numpy" 2>/dev/null; then echo "NumPy must not be installed for this test"; exit 1; fi
+            "$py" -m pytest crates/naturust-py/tests/test_without_numpy.py
+            "$py" -m pip install "$(ls dist/naturust-*.whl)[numpy]" mypy
+          done
       - name: One wheel on each Python against natupy (N2, N5), then C1 and C2
         run: |
           for py in ${{ matrix.interpreters }}; do
@@ -85,6 +99,42 @@ jobs:
             "$py" tools/with_naturust.py -m pytest -p no:cacheprovider tests/test_model.py
             "$py" tools/with_naturust.py validation/validate.py --check
           done
+
+  cli-matches-natupy:
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: pip install .
+      - run: python crates/naturust-cli/tests/data/make_g9.py --check
+      - run: cargo build --locked -p naturust-cli
+      - run: python tools/compare_cli.py target/debug/naturust${{ runner.os == 'Windows' && '.exe' || '' }}
+
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: python -m pip install "maturin>=1.9.4,<2"
+      - run: maturin build --release --locked -m crates/naturust-py/Cargo.toml -o dist
+      - run: python -m pip install "$(ls dist/naturust-*.whl)[numpy]"
+      - run: cargo bench --locked -p naturust --bench perf
+      - name: Speed against the reference with the CI limits of SPEC 8.3
+        run: python tools/bench_ratio.py
 
   msrv:
     runs-on: ubuntu-24.04

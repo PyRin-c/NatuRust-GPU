@@ -2,7 +2,7 @@
 use crate::coefficients::{self, coefficients, Coefficients, OUTPUTS};
 use crate::dynamics::Dynamics;
 use crate::history::History;
-use crate::math::{cross, lag};
+use crate::math::{cross, lag, weighted_sums};
 use crate::readout::read;
 use crate::readout400::Readout400;
 use crate::{
@@ -52,27 +52,26 @@ fn check_tuning(softness: f64, damping: f64) -> Result<(), Error> {
     Ok(())
 }
 
-fn check_step(dt: f64, drive: &[f64; 9], arm: f64) -> Result<(), Error> {
-    let invalid = |reason| {
-        Err(Error::InvalidStep {
-            frame: None,
-            reason,
-        })
-    };
+fn check_dt(dt: f64, frame: Option<usize>) -> Result<(), Error> {
+    let invalid = |reason| Err(Error::InvalidStep { frame, reason });
     if !(dt > 0.0 && dt.is_finite()) {
         return invalid("dt must be positive and finite");
     }
     if dt > MAX_DT {
         return invalid("dt must be at most 3600 s");
     }
+    Ok(())
+}
+
+fn check_input(drive: &[f64; 9], arm: f64, frame: Option<usize>) -> Result<(), Error> {
     if !(arm.is_finite() && drive.iter().all(|x| x.is_finite())) {
-        return invalid("drive and arm must be finite");
+        return Err(Error::InvalidStep {
+            frame,
+            reason: "drive and arm must be finite",
+        });
     }
     if arm.abs() > MAX_ARM {
-        return Err(Error::ArmOutOfRange {
-            frame: None,
-            value: arm,
-        });
+        return Err(Error::ArmOutOfRange { frame, value: arm });
     }
     Ok(())
 }
@@ -130,8 +129,42 @@ impl SwayModel {
     /// `drive` is taken as linear between calls; the first call only sets the starting input.
     /// `arm` is the arm swing, -1 to 1. On an error the state is unchanged.
     pub fn step(&mut self, dt: f64, drive: &Drive, arm: f64) -> Result<Points, Error> {
-        let mut d = flatten(drive);
-        check_step(dt, &d, arm)?;
+        let d = flatten(drive);
+        check_dt(dt, None)?;
+        check_input(&d, arm, None)?;
+        Ok(self.advance(dt, d, arm))
+    }
+
+    /// [`step`](Self::step) once per frame with the same `dt`, writing each result to `out`.
+    ///
+    /// Continues from the previous call. Every input is checked first: on an error, which names
+    /// the first invalid frame, neither the state nor `out` changes.
+    pub fn run(
+        &mut self,
+        dt: f64,
+        drives: &[Drive],
+        arms: &[f64],
+        out: &mut [Points],
+    ) -> Result<(), Error> {
+        for actual in [arms.len(), out.len()] {
+            if actual != drives.len() {
+                return Err(Error::LengthMismatch {
+                    expected: drives.len(),
+                    actual,
+                });
+            }
+        }
+        check_dt(dt, (!drives.is_empty()).then_some(0))?;
+        for (i, (drive, &arm)) in drives.iter().zip(arms).enumerate() {
+            check_input(&flatten(drive), arm, Some(i))?;
+        }
+        for ((drive, &arm), o) in drives.iter().zip(arms).zip(out) {
+            *o = self.advance(dt, flatten(drive), arm);
+        }
+        Ok(())
+    }
+
+    fn advance(&mut self, dt: f64, mut d: [f64; 9], arm: f64) -> Points {
         let mut p = arm;
         if self.options.side == Side::Right {
             for k in [0, 4, 5, 7, 8] {
@@ -160,17 +193,16 @@ impl SwayModel {
         }
         let history = self.history.step(dt, &d, p);
         let (weights, cap) = (&self.c.history.weights, self.c.history.cap_mm);
-        for (o, x) in out.iter_mut().enumerate() {
-            let sum =
-                (0..history.len()).fold(0.0, |sum, j| sum + weights[j * OUTPUTS + o] * history[j]);
+        let sums = weighted_sums::<OUTPUTS>(weights, &history);
+        for (x, &sum) in out.iter_mut().zip(&sums) {
             // max(-cap, min(cap, sum)) as Python evaluates it.
             let low = if sum < cap { sum } else { cap };
             *x += 0.001 * if low > -cap { low } else { -cap };
         }
         let sign = sign(self.options.side);
-        Ok(Points::from(std::array::from_fn(|i| {
+        Points::from(std::array::from_fn(|i| {
             [sign * out[3 * i], out[3 * i + 1], out[3 * i + 2]]
-        })))
+        }))
     }
 
     /// Change softness and/or damping, also in the middle of a motion. `None` keeps the value.
