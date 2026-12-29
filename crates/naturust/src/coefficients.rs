@@ -1,6 +1,3 @@
-// Used by the model from T4 on.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::sync::OnceLock;
 
 use crate::{Condition, Point, Volume};

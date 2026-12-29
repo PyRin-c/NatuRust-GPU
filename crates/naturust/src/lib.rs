@@ -3,8 +3,11 @@
 mod coefficients;
 mod dynamics;
 mod error;
+mod history;
 mod math;
 mod model;
+mod readout;
+mod readout400;
 mod types;
 
 pub use error::Error;

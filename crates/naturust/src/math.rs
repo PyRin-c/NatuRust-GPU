@@ -1,5 +1,4 @@
 //! Helpers shared by the model. Sums run left to right from 0.0, as docs/SPEC.md 4.1 requires.
-#![cfg_attr(not(test), allow(dead_code))]
 
 pub(crate) fn dot(a: &[f64], b: &[f64]) -> f64 {
     debug_assert_eq!(a.len(), b.len());
