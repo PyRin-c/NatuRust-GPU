@@ -3,6 +3,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyFloat;
 
+mod drive;
 mod model;
 
 create_exception!(
@@ -35,5 +36,7 @@ fn repr(x: &Bound<'_, PyAny>) -> PyResult<String> {
 fn _naturust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("NotAdultError", m.py().get_type::<NotAdultError>())?;
     m.add_class::<model::SwayModel>()?;
+    m.add_function(wrap_pyfunction!(drive::arm_swing, m)?)?;
+    m.add_function(wrap_pyfunction!(drive::drive_from_poses, m)?)?;
     Ok(())
 }

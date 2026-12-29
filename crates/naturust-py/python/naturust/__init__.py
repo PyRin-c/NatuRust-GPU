@@ -1,5 +1,5 @@
 """NatuRust: the NatuPy breast sway model for adult 3D characters, computed in Rust."""
-from ._naturust import NotAdultError, SwayModel
+from ._naturust import NotAdultError, SwayModel, arm_swing, drive_from_poses
 
 GRAVITY = 9.80665
 VOLUMES_ML = (100.0, 200.0, 300.0, 400.0, 534.21, 635.07, 743.54, 859.93, 984.55)
