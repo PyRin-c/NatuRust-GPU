@@ -79,6 +79,16 @@ fn empty_run_changes_nothing() {
     );
 }
 
+#[test]
+fn empty_run_still_rejects_a_bad_dt() {
+    for dt in [0.0, f64::NAN, 3600.5] {
+        assert!(matches!(
+            rejected(dt, &[], &[], 0),
+            Error::InvalidStep { frame: None, .. }
+        ));
+    }
+}
+
 /// Runs a warmed-up model on broken input and checks that neither its state nor `out` moved.
 fn rejected(dt: f64, drives: &[Drive], arms: &[f64], out_len: usize) -> Error {
     let options = Options {
