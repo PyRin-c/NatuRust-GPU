@@ -1,7 +1,7 @@
 //! The 57 output values read from the dynamics state, as in `SwayModel._read` (docs/SPEC.md 4.4).
 use crate::coefficients::{self, OUTPUTS};
 use crate::dynamics::DOF;
-use crate::math::dot;
+use crate::math::{dot, weighted_sums};
 
 const MAX_FEATURES: usize = 31;
 
@@ -45,12 +45,8 @@ pub(crate) fn read(
         }
     }
     debug_assert_eq!(n, c.features);
-    let mut out = [0.0; OUTPUTS];
+    let mut out = weighted_sums::<OUTPUTS>(&c.weights, &f[..n]);
     for (point, d) in out.chunks_exact_mut(3).enumerate() {
-        for (axis, x) in d.iter_mut().enumerate() {
-            let o = 3 * point + axis;
-            *x = (0..n).fold(0.0, |sum, j| sum + f[j] * c.weights[j * OUTPUTS + o]);
-        }
         let size = dot(d, d).sqrt();
         let cap = c.limit[point];
         if size > cap {

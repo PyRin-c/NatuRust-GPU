@@ -5,6 +5,19 @@ pub(crate) fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).fold(0.0, |sum, (x, y)| sum + x * y)
 }
 
+/// `out[o] = sum of x[j] * w[j * M + o]` over `j`, each from 0.0 in order of `j`, as a dot product per
+/// output would add them. Walking `w` in storage order lets the outputs be added side by side.
+pub(crate) fn weighted_sums<const M: usize>(w: &[f64], x: &[f64]) -> [f64; M] {
+    debug_assert_eq!(w.len(), x.len() * M);
+    let mut out = [0.0; M];
+    for (row, x) in w.chunks_exact(M).zip(x) {
+        for (sum, w) in out.iter_mut().zip(row) {
+            *sum += x * w;
+        }
+    }
+    out
+}
+
 pub(crate) fn cross(a: &[f64; 3], b: &[f64; 3]) -> [f64; 3] {
     [
         a[1] * b[2] - a[2] * b[1],

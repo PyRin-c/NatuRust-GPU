@@ -2,7 +2,7 @@
 use crate::coefficients::{self, coefficients, Coefficients, OUTPUTS};
 use crate::dynamics::Dynamics;
 use crate::history::History;
-use crate::math::{cross, lag};
+use crate::math::{cross, lag, weighted_sums};
 use crate::readout::read;
 use crate::readout400::Readout400;
 use crate::{
@@ -193,9 +193,8 @@ impl SwayModel {
         }
         let history = self.history.step(dt, &d, p);
         let (weights, cap) = (&self.c.history.weights, self.c.history.cap_mm);
-        for (o, x) in out.iter_mut().enumerate() {
-            let sum =
-                (0..history.len()).fold(0.0, |sum, j| sum + weights[j * OUTPUTS + o] * history[j]);
+        let sums = weighted_sums::<OUTPUTS>(weights, &history);
+        for (x, &sum) in out.iter_mut().zip(&sums) {
             // max(-cap, min(cap, sum)) as Python evaluates it.
             let low = if sum < cap { sum } else { cap };
             *x += 0.001 * if low > -cap { low } else { -cap };
