@@ -4,7 +4,8 @@ use pyo3::exceptions::{PyIndexError, PyOverflowError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use crate::{arrays, to_py_err};
+use crate::arrays::{self, Float};
+use crate::to_py_err;
 
 /// Spreads the displacement of the 19 points over the vertices of a mesh.
 ///
@@ -19,22 +20,25 @@ pub struct VertexMap {
 #[pymethods]
 impl VertexMap {
     #[new]
-    #[pyo3(signature = (vertices, tip, rest, *, size = 1.0, spread = 0.022, reach = 0.05))]
+    #[pyo3(
+        signature = (vertices, tip, rest, *, size = Float(1.0), spread = Float(0.022), reach = Float(0.05)),
+        text_signature = "(vertices, tip, rest, *, size=1.0, spread=0.022, reach=0.05)"
+    )]
     fn new(
         vertices: &Bound<'_, PyAny>,
         tip: &Bound<'_, PyAny>,
         rest: &Bound<'_, PyAny>,
-        size: f64,
-        spread: f64,
-        reach: f64,
+        size: Float,
+        spread: Float,
+        reach: Float,
     ) -> PyResult<Self> {
         let vertices = arrays::rows::<3>(vertices, "vertices")?;
         let tip = arrays::xyz(tip, "tip")?;
         let rest = arrays::points(rest, "rest")?;
         let options = VertexMapOptions {
-            size,
-            spread,
-            reach,
+            size: size.0,
+            spread: spread.0,
+            reach: reach.0,
         };
         naturust::VertexMap::new(&vertices, tip, &rest, options)
             .map(|inner| VertexMap { inner })

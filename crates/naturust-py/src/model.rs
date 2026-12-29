@@ -207,6 +207,8 @@ impl SwayModel {
         drive: &Bound<'py, PyAny>,
         arm: Given<'py>,
     ) -> PyResult<Bound<'py, PyDict>> {
+        // Fails now if another thread is in run(): the drive iterable can let that run finish.
+        drop(slf.try_borrow()?);
         let (d, count) = parse_drive(drive)?;
         let p = match &arm {
             Given::Value(a) => to_f64(a)?,
@@ -264,7 +266,7 @@ impl SwayModel {
             })
             .collect();
         let arms = match arms {
-            Some(a) => arrays::vector(a, "arms")?,
+            Some(a) => arrays::vector(a, "arms", drives.len())?,
             None => vec![0.0; drives.len()],
         };
         let mut out = vec![Points::default(); drives.len()];
@@ -274,11 +276,14 @@ impl SwayModel {
             py.detach(|| inner.run(dt, &drives, &arms, &mut out))
                 .map_err(to_py_err)?;
         }
+        let frames = out.len();
         let values = out
-            .iter()
-            .flat_map(|p| p.as_array().iter().flatten().copied())
-            .collect();
-        arrays::new_array(py, values, [out.len(), 19, 3])
+            .into_iter()
+            .map(|p| *p.as_array())
+            .collect::<Vec<_>>()
+            .into_flattened()
+            .into_flattened();
+        arrays::new_array(py, values, [frames, 19, 3])
     }
 
     /// Add a displacement returned by step() to the standing shape.

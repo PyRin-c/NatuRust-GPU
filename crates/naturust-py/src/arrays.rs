@@ -2,10 +2,25 @@
 
 use naturust::{Point, Points};
 use numpy::prelude::*;
-use numpy::{PyArray1, PyArrayDyn};
+use numpy::{PyArray1, PyArrayDyn, PyUntypedArray};
 use pyo3::exceptions::{PyImportError, PyOverflowError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyMapping};
+
+use crate::to_f64;
+
+/// A float argument converted like `float(x)`, with an overflow as a `ValueError`.
+pub struct Float(pub f64);
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Float {
+    type Error = PyErr;
+
+    fn extract(obj: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        to_f64(&obj.to_owned())
+            .map(Float)
+            .map_err(|e| overflow_as_value_error(obj.py(), e))
+    }
+}
 
 /// `float(10**400)` is a value error at the batch APIs, not an `OverflowError`.
 pub fn overflow_as_value_error(py: Python<'_>, e: PyErr) -> PyErr {
@@ -50,14 +65,23 @@ fn shaped(
     expected: &str,
     fits: impl Fn(&[usize]) -> bool,
 ) -> PyResult<Vec<f64>> {
-    let array = call_numpy(x, "asarray", ("order", "K"))?;
-    if !fits(array.shape()) {
-        let shape: Vec<String> = array.shape().iter().map(usize::to_string).collect();
-        return Err(PyValueError::new_err(format!(
+    let check = |shape: &[usize]| {
+        if fits(shape) {
+            return Ok(());
+        }
+        let shape: Vec<String> = shape.iter().map(usize::to_string).collect();
+        Err(PyValueError::new_err(format!(
             "{name} must have shape {expected}: got ({})",
             shape.join(", ")
-        )));
+        )))
+    };
+    numpy(x.py())?;
+    // An array of another dtype is checked before asarray converts, and so copies, all of it.
+    if let Ok(array) = x.cast::<PyUntypedArray>() {
+        check(array.shape())?;
     }
+    let array = call_numpy(x, "asarray", ("order", "K"))?;
+    check(array.shape())?;
     // A strided or unaligned view, such as a field of a packed record array, is copied first.
     let array = call_numpy(array.as_any(), "require", ("requirements", "CA"))?;
     let values = array.readonly().as_slice()?.to_vec();
@@ -74,9 +98,9 @@ pub fn rows<const C: usize>(x: &Bound<'_, PyAny>, name: &str) -> PyResult<Vec<[f
         .collect())
 }
 
-/// An `(N,)` array.
-pub fn vector(x: &Bound<'_, PyAny>, name: &str) -> PyResult<Vec<f64>> {
-    shaped(x, name, "(N,)", |s| s.len() == 1)
+/// An `(len,)` array.
+pub fn vector(x: &Bound<'_, PyAny>, name: &str, len: usize) -> PyResult<Vec<f64>> {
+    shaped(x, name, &format!("({len},)"), |s| s == [len])
 }
 
 /// A `(3,)` array.
