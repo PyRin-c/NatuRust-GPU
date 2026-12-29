@@ -9,6 +9,12 @@
 mod crowd;
 
 use std::process::ExitCode;
+use std::time::Instant;
+
+use crowd::{Crowd, PersonFrame};
+
+const FRAME_BUDGET_MS: f64 = 16.7;
+const USAGE: &str = "usage: crowd --adult [--people N | --find-max] [--threads N] [--frames N]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -23,11 +29,41 @@ struct Args {
     frames: usize,
 }
 
-fn parse(_args: impl IntoIterator<Item = String>) -> Result<Args, String> {
+fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
+    let mut args = args.into_iter();
+    let (mut adult, mut find_max) = (false, false);
+    let (mut people, mut threads, mut frames) = (None, 1, 120);
+    while let Some(arg) = args.next() {
+        let mut value = |min: usize| -> Result<usize, String> {
+            let text = args.next().ok_or(format!("{arg} needs a value"))?;
+            match text.parse::<usize>() {
+                Ok(n) if n >= min => Ok(n),
+                _ => Err(format!(
+                    "{arg} must be an integer of at least {min}, got {text:?}"
+                )),
+            }
+        };
+        match arg.as_str() {
+            "--adult" => adult = true,
+            "--find-max" => find_max = true,
+            "--people" => people = Some(value(1)?),
+            "--threads" => threads = value(1)?,
+            "--frames" => frames = value(2)?,
+            _ => return Err(format!("unknown argument {arg:?}\n{USAGE}")),
+        }
+    }
+    if !adult {
+        return Err(format!("--adult is required\n{USAGE}"));
+    }
+    let mode = match (find_max, people) {
+        (true, Some(_)) => return Err("--find-max cannot be used with --people".into()),
+        (true, None) => Mode::FindMax,
+        (false, people) => Mode::People(people.unwrap_or(1000)),
+    };
     Ok(Args {
-        mode: Mode::People(1000),
-        threads: 1,
-        frames: 120,
+        mode,
+        threads,
+        frames,
     })
 }
 
@@ -37,30 +73,102 @@ struct Stats {
     p95_ms: f64,
 }
 
-fn stats(_frame_ms: &[f64]) -> Stats {
+/// Median and nearest-rank 95th percentile. `frame_ms` must not be empty.
+fn stats(frame_ms: &[f64]) -> Stats {
+    let mut sorted = frame_ms.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let n = sorted.len();
+    let median_ms = if n % 2 == 1 {
+        sorted[n / 2]
+    } else {
+        (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
+    };
+    let rank = (0.95 * n as f64).ceil() as usize;
     Stats {
-        median_ms: 0.0,
-        p95_ms: 0.0,
+        median_ms,
+        p95_ms: sorted[rank.max(1) - 1],
     }
 }
 
-fn find_max(_budget_ms: f64, _median_ms: impl FnMut(usize) -> f64) -> usize {
-    0
+/// Times `frames` frames of `people` people. The first frame does not advance the dynamics,
+/// so it is left out of the statistics.
+fn measure(people: usize, threads: usize, frames: usize) -> Stats {
+    let mut crowd = Crowd::new(people);
+    let mut out = vec![PersonFrame::default(); crowd.len()];
+    let frame_ms: Vec<f64> = (0..frames)
+        .map(|_| {
+            let start = Instant::now();
+            crowd.step(threads, &mut out);
+            start.elapsed().as_secs_f64() * 1e3
+        })
+        .collect();
+    stats(&frame_ms[1..])
+}
+
+/// The largest crowd whose median frame fits in `budget_ms`, found by doubling and then
+/// bisecting until the bracket is within 5%. Returns 0 when one person does not fit.
+fn find_max(budget_ms: f64, mut median_ms: impl FnMut(usize) -> f64) -> usize {
+    let mut fits = |n: usize| median_ms(n) <= budget_ms;
+    if !fits(1) {
+        return 0;
+    }
+    let (mut lo, mut hi) = (1, 2);
+    while fits(hi) {
+        lo = hi;
+        hi *= 2;
+    }
+    while hi - lo > 1 && (hi - lo) as f64 > 0.05 * lo as f64 {
+        let mid = lo + (hi - lo) / 2;
+        if fits(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
 }
 
 fn main() -> ExitCode {
-    match parse(std::env::args().skip(1)) {
-        Ok(_) => ExitCode::SUCCESS,
+    let args = match parse(std::env::args().skip(1)) {
+        Ok(args) => args,
         Err(reason) => {
             eprintln!("crowd: {reason}");
-            ExitCode::from(2)
+            return ExitCode::from(2);
+        }
+    };
+    let (threads, frames) = (args.threads, args.frames);
+    match args.mode {
+        Mode::People(people) => {
+            let s = measure(people, threads, frames);
+            println!(
+                "{people} people, {threads} threads, {} timed frames",
+                frames - 1
+            );
+            println!(
+                "median {:.3} ms, p95 {:.3} ms, {:.3} us per person",
+                s.median_ms,
+                s.p95_ms,
+                s.median_ms * 1e3 / people as f64
+            );
+        }
+        Mode::FindMax => {
+            let people = find_max(FRAME_BUDGET_MS, |people| {
+                let s = measure(people, threads, frames);
+                println!("{people:>8} people: median {:.3} ms", s.median_ms);
+                s.median_ms
+            });
+            println!(
+                "about {people} people fit in {FRAME_BUDGET_MS} ms per frame on {threads} threads \
+                 (an estimate: timings vary from run to run)"
+            );
         }
     }
+    ExitCode::SUCCESS
 }
 
 #[cfg(test)]
 mod tests {
-    use super::crowd::{case, Crowd, PersonFrame};
+    use super::crowd::case;
     use super::*;
     use naturust::{Condition, Volume};
 
@@ -140,7 +248,10 @@ mod tests {
                 frames: 30
             })
         );
-        assert_eq!(args("--adult --people 7").map(|a| a.mode), Ok(Mode::People(7)));
+        assert_eq!(
+            args("--adult --people 7").map(|a| a.mode),
+            Ok(Mode::People(7))
+        );
     }
 
     #[test]
@@ -183,7 +294,10 @@ mod tests {
         let limit = (16.7 / per_person_ms) as usize;
         let found = find_max(16.7, |n| n as f64 * per_person_ms);
         assert!(found <= limit, "{found} people take over 16.7 ms");
-        assert!(found as f64 >= limit as f64 / 1.05, "{found} is not within 5% of {limit}");
+        assert!(
+            found as f64 >= limit as f64 / 1.05,
+            "{found} is not within 5% of {limit}"
+        );
     }
 
     #[test]
