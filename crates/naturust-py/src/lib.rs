@@ -1,6 +1,39 @@
+use pyo3::create_exception;
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyFloat;
+
+mod model;
+
+create_exception!(
+    naturust,
+    NotAdultError,
+    PyValueError,
+    "Raised unless the caller states that the body is an adult."
+);
+
+fn to_py_err(e: naturust::Error) -> PyErr {
+    match e {
+        naturust::Error::NotAdult => NotAdultError::new_err(e.to_string()),
+        _ => PyValueError::new_err(e.to_string()),
+    }
+}
+
+/// `float(x)` as Python evaluates it, with a fast path for `float` itself.
+fn to_f64(x: &Bound<'_, PyAny>) -> PyResult<f64> {
+    if let Ok(f) = x.cast_exact::<PyFloat>() {
+        return Ok(f.value());
+    }
+    x.py().get_type::<PyFloat>().call1((x,))?.extract()
+}
+
+fn repr(x: &Bound<'_, PyAny>) -> PyResult<String> {
+    x.repr()?.extract()
+}
 
 #[pymodule]
-fn _naturust(_m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _naturust(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("NotAdultError", m.py().get_type::<NotAdultError>())?;
+    m.add_class::<model::SwayModel>()?;
     Ok(())
 }

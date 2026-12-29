@@ -209,3 +209,8 @@ def test_import_and_step_work_without_numpy():
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "19"
+
+
+def test_explicit_none_side_is_rejected_like_natupy():
+    reference, ours = both(lambda m: m.SwayModel(400, "none", adult=True, side=None))
+    assert ours == reference and reference[0] == "ValueError"
