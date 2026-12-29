@@ -35,16 +35,21 @@ def field(obj: Any, path: str) -> Any:
     return obj
 
 
+def check_finite(obj: Any, where: str = "") -> None:
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            check_finite(value, f"{where}.{key}" if where else key)
+    elif isinstance(obj, list):
+        for i, value in enumerate(obj):
+            check_finite(value, f"{where}[{i}]")
+    elif type(obj) is float and not math.isfinite(obj):
+        raise ValueError(f"{where}: expected a finite number, got {obj!r}")
+
+
 def number(x: Any, where: str) -> float:
-    if type(x) not in (int, float):
+    if type(x) is not float:
         raise ValueError(f"{where}: expected a number, got {x!r}")
-    try:
-        value = float(x)
-    except OverflowError:
-        value = math.inf
-    if not math.isfinite(value):
-        raise ValueError(f"{where}: expected a finite number, got {x!r}")
-    return value
+    return x
 
 
 def vector(x: Any, n: int, where: str) -> List[float]:
@@ -97,6 +102,9 @@ def case_values(case: dict, volume_ml: float, condition: str) -> List[float]:
                                          "readout.bend_limit")]
 
     features = 21 if volume_ml == REFERENCE_ML else 31
+    point_data = field(case, "readout.points")
+    if not isinstance(point_data, dict) or set(point_data) != set(POINTS):
+        raise ValueError(f"readout.points: expected exactly {', '.join(POINTS)}")
     points = [f"readout.points.{k}" for k in POINTS]
     for p in points:
         values += vector(field(case, f"{p}.rest"), 3, f"{p}.rest")
@@ -126,7 +134,9 @@ def pack(data_dir: Path) -> bytes:
     for ml, condition in cases:
         name = f"{ml:g}_{condition}.json"
         try:
-            values = case_values(json.loads((Path(data_dir) / name).read_text(encoding="ascii")), ml, condition)
+            case = json.loads((Path(data_dir) / name).read_text(encoding="ascii"), parse_int=float)
+            check_finite(case)
+            values = case_values(case, ml, condition)
         except ValueError as e:
             raise ValueError(f"{name}: {e}") from None
         parts.append(struct.pack(f"<{len(values)}d", *values))
