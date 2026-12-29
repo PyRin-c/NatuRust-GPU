@@ -4,12 +4,17 @@ mod coefficients;
 mod drive;
 mod dynamics;
 mod error;
+mod history;
 mod math;
+mod model;
+mod readout;
+mod readout400;
 mod types;
 mod vertex_map;
 
 pub use drive::{arm_swing, drive_from_poses};
 pub use error::Error;
+pub use model::SwayModel;
 pub use types::{
     Condition, Drive, Options, Point, Points, Side, Volume, DAMPING_RANGE, GRAVITY, MAX_VOLUME_ML,
     SOFTNESS_RANGE, VOLUMES_ML,

@@ -1,6 +1,5 @@
 //! Five coupled oscillators with twelve one-sided straps, stepped semi-implicitly.
 //! The operation order follows `_Dynamics` in src/natupy/model.py (docs/SPEC.md 4.1, 4.3).
-#![cfg_attr(not(test), allow(dead_code))]
 
 use crate::coefficients;
 use crate::math::{cross, dot, hinge, hinge_slope};
@@ -9,6 +8,7 @@ use crate::GRAVITY;
 pub(crate) const DOF: usize = 5;
 const MAX_STEP: f64 = 0.002;
 
+#[derive(Clone)]
 struct Strap {
     direction: [f64; DOF],
     slack: f64,
@@ -16,6 +16,7 @@ struct Strap {
     preload: f64,
 }
 
+#[derive(Clone)]
 pub(crate) struct Dynamics {
     c: &'static coefficients::Dynamics,
     stiffness: [[f64; DOF]; DOF],
