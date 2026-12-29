@@ -20,6 +20,7 @@ def test_stubtest_finds_no_difference():
 
 USAGE = """
 from decimal import Decimal
+from typing import Any
 
 import numpy as np
 import naturust
@@ -31,7 +32,7 @@ naturust.drive_from_poses(np.zeros((3, 3)), np.stack([np.eye(3)] * 3), 60)
 m.positions(moved)
 frames = m.run(1 / 60, np.zeros((3, 9)), [0.0, 0.0, 0.0])
 vmap = naturust.VertexMap([(0.0, 1.0, 0.1)], (0.0, 1.0, 0.1), m.rest, size=1.1)
-world: np.ndarray = vmap.apply(frames[0], np.eye(3))
+world: np.ndarray[Any, np.dtype[np.float64]] = vmap.apply(frames[0], np.eye(3))
 weights: dict[str, float] = vmap.weights(0)
 """
 
