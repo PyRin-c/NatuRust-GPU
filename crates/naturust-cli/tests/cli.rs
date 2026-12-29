@@ -150,6 +150,12 @@ fn accepts_a_bom_on_stdin_and_in_a_file() {
 }
 
 #[test]
+fn strips_only_one_bom() {
+    let csv = format!("\u{feff}\u{feff}{}", sample(5));
+    assert_fails(&run_stdin(&csv), "missing t,");
+}
+
+#[test]
 fn ignores_empty_lines_extra_values_extra_columns_order_and_spaces() {
     let csv = sample(10);
     let want = stdout(&run_stdin(&csv)).to_string();
