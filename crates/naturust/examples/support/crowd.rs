@@ -57,6 +57,16 @@ impl Bounce {
     }
 }
 
+/// How `people` people are split between `threads` workers: contiguous, sizes differing by at
+/// most one, and no empty worker.
+pub fn worker_ranges(people: usize, threads: usize) -> Vec<std::ops::Range<usize>> {
+    let chunk = people.div_ceil(threads.max(1)).max(1);
+    (0..people)
+        .step_by(chunk)
+        .map(|start| start..(start + chunk).min(people))
+        .collect()
+}
+
 pub struct Crowd {
     people: Vec<[SwayModel; 2]>,
     bounce: Bounce,

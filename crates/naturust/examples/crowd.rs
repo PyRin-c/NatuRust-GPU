@@ -8,6 +8,7 @@
 #[path = "support/crowd.rs"]
 mod crowd;
 
+use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -29,8 +30,10 @@ struct Args {
     frames: usize,
 }
 
-fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
-    let mut args = args.into_iter();
+fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
+    let mut args = args
+        .into_iter()
+        .map(|a| a.into_string().expect("argument is valid Unicode"));
     let (mut adult, mut find_max) = (false, false);
     let (mut people, mut threads, mut frames) = (None, 1, 120);
     while let Some(arg) = args.next() {
@@ -129,7 +132,7 @@ fn find_max(budget_ms: f64, mut median_ms: impl FnMut(usize) -> f64) -> usize {
 }
 
 fn main() -> ExitCode {
-    let args = match parse(std::env::args().skip(1)) {
+    let args = match parse(std::env::args_os().skip(1)) {
         Ok(args) => args,
         Err(reason) => {
             eprintln!("crowd: {reason}");
@@ -168,12 +171,12 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::crowd::case;
+    use super::crowd::{case, worker_ranges};
     use super::*;
     use naturust::{Condition, Volume};
 
     fn args(s: &str) -> Result<Args, String> {
-        parse(s.split_whitespace().map(String::from))
+        parse(s.split_whitespace().map(OsString::from))
     }
 
     fn run(people: usize, threads: usize, frames: usize) -> Vec<Vec<PersonFrame>> {
@@ -304,5 +307,21 @@ mod tests {
     fn find_max_is_zero_when_nobody_fits() {
         assert_eq!(find_max(16.7, |_| 20.0), 0);
         assert_eq!(find_max(16.7, |n| if n == 1 { 1.0 } else { 20.0 }), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_unicode_argument_is_an_error_not_a_panic() {
+        use std::os::unix::ffi::OsStringExt;
+        let bad = OsString::from_vec(b"\xff".to_vec());
+        let argv = ["--adult".into(), "--people".into(), bad];
+        assert!(parse(argv).is_err());
+    }
+
+    #[test]
+    fn every_requested_thread_gets_people_when_there_are_enough() {
+        assert_eq!(worker_ranges(9, 4), [0..3, 3..5, 5..7, 7..9]);
+        assert_eq!(worker_ranges(2, 4), [0..1, 1..2]);
+        assert_eq!(worker_ranges(8, 1), [0..8]);
     }
 }
