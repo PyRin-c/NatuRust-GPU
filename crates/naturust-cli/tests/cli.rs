@@ -152,7 +152,7 @@ fn accepts_a_bom_on_stdin_and_in_a_file() {
 #[test]
 fn strips_only_one_bom() {
     let csv = format!("\u{feff}\u{feff}{}", sample(5));
-    assert_fails(&run_stdin(&csv), "missing t,");
+    assert_fails(&run_stdin(&csv), "missing t\n");
 }
 
 #[test]

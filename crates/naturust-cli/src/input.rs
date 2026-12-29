@@ -7,7 +7,6 @@ use naturust::Drive;
 pub const COLUMNS: [&str; 11] = [
     "t", "fx", "fy", "fz", "wx", "wy", "wz", "ax", "ay", "az", "p",
 ];
-const BOM: &[u8] = b"\xef\xbb\xbf";
 
 pub struct Row {
     pub t: f64,
@@ -27,7 +26,8 @@ pub fn read(path: &Path) -> Result<Vec<Row>, String> {
     } else {
         fs::read(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?
     };
-    let rows = parse(bytes.strip_prefix(BOM).unwrap_or(&bytes))?;
+    // The csv crate drops one leading BOM, as Python's utf-8-sig does.
+    let rows = parse(&bytes)?;
     if rows.len() < 2 {
         return Err(format!(
             "the input needs at least two rows and the columns {}",
