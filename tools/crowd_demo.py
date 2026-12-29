@@ -41,7 +41,8 @@ def count(minimum):
 
 
 def parse_args(argv):
-    parser = argparse.ArgumentParser(prog="crowd_demo.py", description="Play one crowd computed by natupy and naturust.")
+    parser = argparse.ArgumentParser(prog="crowd_demo.py", description="Play one crowd computed by natupy and naturust.",
+                                     allow_abbrev=False)
     parser.add_argument("--adult", action="store_true", help="state that every body is an adult (required)")
     parser.add_argument("--people", type=count(1), default=200)
     parser.add_argument("--frames", type=count(2), default=60)
@@ -76,9 +77,10 @@ def simulate(model_class, people, frames, loop):
         frame, elapsed_ns = [], 0
         for left, right, d, a in work:
             start = time.perf_counter_ns()
-            pair = left.step(DT, d, a), right.step(DT, d, a)
+            left_result = left.step(DT, d, a)
+            right_result = right.step(DT, d, a)
             elapsed_ns += time.perf_counter_ns() - start
-            frame.append(pair)
+            frame.append((left_result, right_result))
         times_ms.append(elapsed_ns / 1e6)
         results.append(frame)
     return times_ms, results
@@ -209,6 +211,8 @@ function colour(v) {
   return "rgb(" + a.map((c, k) => Math.round(c + (b[k] - c) * f)).join(",") + ")";
 }
 const cols = Math.ceil(Math.sqrt(data.people));
+// At most 60 frames per second; the slack absorbs jitter in the paint timestamps.
+const SHORTEST_MS = 1000 / 60 - 2;
 function makeSide(name) {
   const side = data[name], canvas = document.getElementById(name), ctx = canvas.getContext("2d");
   const durations = side.ms.map(m => Math.max(m, 1000 / 60));
@@ -217,35 +221,37 @@ function makeSide(name) {
   for (const d of durations) { starts.push(total); total += d; }
   const cell = canvas.width / cols, gap = cell > 4 ? 1 : 0;
   document.getElementById(name + "-median").textContent = side.median;
-  let shown = -1;
-  function draw(frame) {
+  let shown = -1, drawnAt = -Infinity;
+  function draw(frame, now) {
     shown = frame;
+    drawnAt = now;
     side.tip[frame].forEach((v, i) => {
       ctx.fillStyle = colour(v);
       ctx.fillRect((i % cols) * cell, Math.floor(i / cols) * cell, cell - gap, cell - gap);
     });
     document.getElementById(name + "-frame").textContent = (frame + 1) + " / " + side.tip.length;
   }
-  function show(elapsed) {
-    if (shown + 1 < starts.length && starts[shown + 1] <= elapsed) draw(shown + 1);
+  function show(elapsed, now) {
+    const due = shown + 1 < starts.length && starts[shown + 1] <= elapsed;
+    if (due && now - drawnAt >= SHORTEST_MS) draw(shown + 1, now);
     document.getElementById(name + "-time").textContent = (Math.min(elapsed, total) / 1000).toFixed(2) + " s";
     return shown === starts.length - 1 && elapsed >= total;
   }
-  return { show, reset() { shown = -1; show(0); } };
+  return { show, reset(now) { shown = -1; drawnAt = -Infinity; show(0, now); } };
 }
 const sides = [makeSide("python"), makeSide("rust")];
 document.getElementById("ratio").textContent = data.ratio;
 document.getElementById("low").textContent = low.toFixed(1) + " mm";
 document.getElementById("high").textContent = "+" + high.toFixed(1) + " mm";
-sides.forEach(s => s.reset());
+sides.forEach(s => s.reset(performance.now()));
 let request = 0;
 function stop() { cancelAnimationFrame(request); request = 0; }
 document.getElementById("play").addEventListener("click", () => {
   stop();
-  sides.forEach(s => s.reset());
   const start = performance.now();
+  sides.forEach(s => s.reset(start));
   const tick = now => {
-    const done = sides.map(s => s.show(now - start));
+    const done = sides.map(s => s.show(now - start, now));
     request = done.every(Boolean) ? 0 : requestAnimationFrame(tick);
   };
   request = requestAnimationFrame(tick);
