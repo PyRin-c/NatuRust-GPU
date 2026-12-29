@@ -41,7 +41,7 @@ def count(minimum):
 
 
 def parse_args(argv):
-    parser = argparse.ArgumentParser(prog="crowd_demo.py", description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(prog="crowd_demo.py", description="Play one crowd computed by natupy and naturust.")
     parser.add_argument("--adult", action="store_true", help="state that every body is an adult (required)")
     parser.add_argument("--people", type=count(1), default=200)
     parser.add_argument("--frames", type=count(2), default=60)
@@ -73,20 +73,26 @@ def simulate(model_class, people, frames, loop):
     for f in range(frames):
         work = [(left, right, drives[(i + f) % LOOP_FRAMES], arms[(i + f) % LOOP_FRAMES])
                 for i, (left, right) in enumerate(crowd)]
-        start = time.perf_counter_ns()
-        frame = [(left.step(DT, d, a), right.step(DT, d, a)) for left, right, d, a in work]
-        times_ms.append((time.perf_counter_ns() - start) / 1e6)
+        frame, elapsed_ns = [], 0
+        for left, right, d, a in work:
+            start = time.perf_counter_ns()
+            pair = left.step(DT, d, a), right.step(DT, d, a)
+            elapsed_ns += time.perf_counter_ns() - start
+            frame.append(pair)
+        times_ms.append(elapsed_ns / 1e6)
         results.append(frame)
     return times_ms, results
 
 
 def largest_difference_mm(a, b):
-    return 1000 * max(abs(p - q)
-                      for frame_a, frame_b in zip(a, b)
-                      for person_a, person_b in zip(frame_a, frame_b)
-                      for side_a, side_b in zip(person_a, person_b)
-                      for name in natupy.POINTS
-                      for p, q in zip(side_a[name], side_b[name]))
+    """A NaN counts as an infinite difference; max() alone would skip it."""
+    differences = (abs(p - q)
+                   for frame_a, frame_b in zip(a, b)
+                   for person_a, person_b in zip(frame_a, frame_b)
+                   for side_a, side_b in zip(person_a, person_b)
+                   for name in natupy.POINTS
+                   for p, q in zip(side_a[name], side_b[name]))
+    return 1000 * max(math.inf if math.isnan(d) else d for d in differences)
 
 
 def timing(times_ms):
@@ -213,7 +219,6 @@ function makeSide(name) {
   document.getElementById(name + "-median").textContent = side.median;
   let shown = -1;
   function draw(frame) {
-    if (frame === shown) return;
     shown = frame;
     side.tip[frame].forEach((v, i) => {
       ctx.fillStyle = colour(v);
@@ -222,11 +227,9 @@ function makeSide(name) {
     document.getElementById(name + "-frame").textContent = (frame + 1) + " / " + side.tip.length;
   }
   function show(elapsed) {
-    let frame = 0;
-    while (frame + 1 < starts.length && starts[frame + 1] <= elapsed) frame++;
-    draw(frame);
+    if (shown + 1 < starts.length && starts[shown + 1] <= elapsed) draw(shown + 1);
     document.getElementById(name + "-time").textContent = (Math.min(elapsed, total) / 1000).toFixed(2) + " s";
-    return elapsed >= total;
+    return shown === starts.length - 1 && elapsed >= total;
   }
   return { show, reset() { shown = -1; show(0); } };
 }
