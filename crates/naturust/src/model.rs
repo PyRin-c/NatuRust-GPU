@@ -52,7 +52,7 @@ fn check_tuning(softness: f64, damping: f64) -> Result<(), Error> {
     Ok(())
 }
 
-fn check_step(dt: f64, drive: &[f64; 9], arm: f64, frame: Option<usize>) -> Result<(), Error> {
+fn check_dt(dt: f64, frame: Option<usize>) -> Result<(), Error> {
     let invalid = |reason| Err(Error::InvalidStep { frame, reason });
     if !(dt > 0.0 && dt.is_finite()) {
         return invalid("dt must be positive and finite");
@@ -60,8 +60,15 @@ fn check_step(dt: f64, drive: &[f64; 9], arm: f64, frame: Option<usize>) -> Resu
     if dt > MAX_DT {
         return invalid("dt must be at most 3600 s");
     }
+    Ok(())
+}
+
+fn check_input(drive: &[f64; 9], arm: f64, frame: Option<usize>) -> Result<(), Error> {
     if !(arm.is_finite() && drive.iter().all(|x| x.is_finite())) {
-        return invalid("drive and arm must be finite");
+        return Err(Error::InvalidStep {
+            frame,
+            reason: "drive and arm must be finite",
+        });
     }
     if arm.abs() > MAX_ARM {
         return Err(Error::ArmOutOfRange { frame, value: arm });
@@ -123,7 +130,8 @@ impl SwayModel {
     /// `arm` is the arm swing, -1 to 1. On an error the state is unchanged.
     pub fn step(&mut self, dt: f64, drive: &Drive, arm: f64) -> Result<Points, Error> {
         let d = flatten(drive);
-        check_step(dt, &d, arm, None)?;
+        check_dt(dt, None)?;
+        check_input(&d, arm, None)?;
         Ok(self.advance(dt, d, arm))
     }
 
@@ -146,8 +154,9 @@ impl SwayModel {
                 });
             }
         }
+        check_dt(dt, (!drives.is_empty()).then_some(0))?;
         for (i, (drive, &arm)) in drives.iter().zip(arms).enumerate() {
-            check_step(dt, &flatten(drive), arm, Some(i))?;
+            check_input(&flatten(drive), arm, Some(i))?;
         }
         for ((drive, &arm), o) in drives.iter().zip(arms).zip(out) {
             *o = self.advance(dt, flatten(drive), arm);
