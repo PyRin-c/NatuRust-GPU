@@ -220,7 +220,7 @@ fn rejects_missing_columns_and_fewer_than_two_rows() {
     let csv = sample(5).replacen(",p\n", ",q\n", 1);
     assert_fails(&run_stdin(&csv), "p");
     assert_fails(&run_stdin(&sample(1)), "two rows");
-    assert_fails(&run_stdin(""), "two rows");
+    assert_fails(&run_stdin(""), "missing t,");
 }
 
 #[test]
