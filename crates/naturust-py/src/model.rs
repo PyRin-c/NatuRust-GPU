@@ -252,7 +252,9 @@ impl SwayModel {
         arms: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyArrayDyn<f64>>> {
         let py = slf.py();
-        let dt = to_f64(dt)?;
+        // Fails now if another thread is in run(): conversion below can let that run finish.
+        drop(slf.try_borrow()?);
+        let dt = to_f64(dt).map_err(|e| arrays::overflow_as_value_error(py, e))?;
         let drives: Vec<Drive> = arrays::rows::<9>(drives, "drives")?
             .into_iter()
             .map(|d| Drive {

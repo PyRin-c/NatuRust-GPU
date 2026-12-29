@@ -4,7 +4,7 @@ use pyo3::exceptions::{PyIndexError, PyOverflowError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use crate::{arrays, repr, to_py_err};
+use crate::{arrays, to_py_err};
 
 /// Spreads the displacement of the 19 points over the vertices of a mesh.
 ///
@@ -51,17 +51,16 @@ impl VertexMap {
         py: Python<'py>,
         vertex: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let out_of_range = || -> PyResult<PyErr> {
-            Ok(PyIndexError::new_err(format!(
-                "vertex must be at least 0 and less than {}: {}",
-                self.inner.len(),
-                repr(vertex)?
-            )))
+        let out_of_range = || {
+            PyIndexError::new_err(format!(
+                "vertex must be at least 0 and less than {}",
+                self.inner.len()
+            ))
         };
         let index = match vertex.extract::<usize>() {
             Ok(i) if i < self.inner.len() => i,
-            Ok(_) => return Err(out_of_range()?),
-            Err(e) if e.is_instance_of::<PyOverflowError>(py) => return Err(out_of_range()?),
+            Ok(_) => return Err(out_of_range()),
+            Err(e) if e.is_instance_of::<PyOverflowError>(py) => return Err(out_of_range()),
             Err(e) => return Err(e),
         };
         let dict = PyDict::new(py);
@@ -90,6 +89,6 @@ impl VertexMap {
         py.detach(|| self.inner.apply(&displacement, rotation.as_ref(), &mut out))
             .map_err(to_py_err)?;
         let len = out.len();
-        arrays::new_array(py, out.into_iter().flatten().collect(), [len, 3])
+        arrays::new_array(py, out.into_flattened(), [len, 3])
     }
 }
