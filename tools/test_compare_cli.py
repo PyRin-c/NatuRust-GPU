@@ -36,6 +36,18 @@ class CompareTest(unittest.TestCase):
         rust = PYTHON.replace("\n", "\r\n")
         self.assertIn("CR", " ".join(cc.compare(PYTHON, rust)))
 
+    def test_a_missing_final_lf_is_named(self):
+        problems = cc.compare(PYTHON, PYTHON[:-1])
+        self.assertEqual(problems, ["the Rust output is missing its final LF"])
+
+    def test_nan_and_other_formats_fail(self):
+        for cell in ("nan", "2.5", "2.5e0", "inf"):
+            with self.subTest(cell=cell):
+                rust = PYTHON.replace("2.500000", cell)
+                self.assertIn("row 2", " ".join(cc.compare(PYTHON, rust)))
+        rust = PYTHON.replace("0.000000", "nan").replace("2.500000", "9.000000")
+        self.assertIn("row 2", " ".join(cc.compare(PYTHON, rust)))
+
 
 if __name__ == "__main__":
     unittest.main()

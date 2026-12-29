@@ -273,21 +273,21 @@ fn a_failed_run_leaves_the_output_file_alone() {
     assert!(!absent.exists());
 }
 
-#[test]
-fn a_closed_pipe_ends_the_run_without_a_panic() {
-    let rows = sample(2);
-    let mut csv = rows.lines().take(1).collect::<String>() + "\n";
-    let template = rows
-        .lines()
-        .nth(1)
-        .unwrap()
-        .split_once(',')
-        .unwrap()
-        .1
-        .to_string();
+/// 5,000 rows: far more output than a pipe buffers.
+fn long_input() -> String {
+    let rows = sample(1);
+    let mut lines = rows.lines();
+    let mut csv = lines.next().unwrap().to_string() + "\n";
+    let template = lines.next().unwrap().split_once(',').unwrap().1;
     for i in 0..5000 {
         csv += &format!("{},{template}\n", i as f64 / 100.0);
     }
+    csv
+}
+
+#[test]
+fn a_closed_pipe_ends_the_run_without_a_panic() {
+    let csv = long_input();
     let mut child = Command::new(env!("CARGO_BIN_EXE_naturust"))
         .args(["-", "--volume", "400", "--adult"])
         .stdin(Stdio::piped())
@@ -353,4 +353,26 @@ fn the_right_side_mirrors_x() {
         csv.as_bytes(),
     );
     assert_ne!(stdout(&left), stdout(&right));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_closed_pipe_named_by_path_also_ends_the_run_quietly() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_naturust"))
+        .args(["-", "--volume", "400", "--adult", "-o", "/dev/stdout"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let _ = child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(long_input().as_bytes());
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+    assert!(stderr.is_empty(), "stderr: {stderr}");
 }
