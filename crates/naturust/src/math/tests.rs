@@ -38,3 +38,11 @@ fn lag_matches_the_reference() {
         assert!((got - want).abs() < 1e-15, "{got:?}, want {want:?}");
     }
 }
+
+#[test]
+fn weighted_sums_add_each_output_left_to_right_without_compensation() {
+    // `[feature * 2 + output]`; compensated sums give 0.5 and 1.5.
+    let w = [1.0, 0.5, 1e16, -1e16, -1e16, 1e16, 0.5, 1.0];
+    assert_eq!(weighted_sums::<2>(&w, &[1.0; 4]), [0.5, 1.0]);
+    assert_eq!(weighted_sums::<2>(&w, &[2.0, 0.0, 0.0, 3.0]), [3.5, 4.0]);
+}
