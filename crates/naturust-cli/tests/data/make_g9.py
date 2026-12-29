@@ -19,7 +19,7 @@ def values():
     yield from (0.0, -0.0, 5e-324, -5e-324, 2.2250738585072014e-308, 1.7976931348623157e308)
     yield from (float("inf"), float("-inf"), float("nan"))
     for e in range(-30, 31):
-        p = 10.0 ** e
+        p = float(f"1e{e}")
         for x in (p, 9.99999999 * p, 9.999999995 * p, 9.9999999949 * p, 1.00000000049 * p, 123456789.5 * p / 1e8):
             yield x
             yield -x

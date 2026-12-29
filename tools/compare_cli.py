@@ -5,6 +5,7 @@ Usage: python tools/compare_cli.py <path to naturust>
 `natupy` must be importable by this Python. Exits 1 if any output differs.
 """
 import argparse
+import re
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,7 @@ SETTINGS = [
     ["--volume", "984.55", "--softness", "2", "--damping", "0.25"],
 ]
 TOLERANCE_MM = 1.5e-6
+SIX_DECIMALS = re.compile(r"-?[0-9]+\.[0-9]{6}")
 
 
 def compare(python_text, rust_text):
@@ -27,12 +29,14 @@ def compare(python_text, rust_text):
     problems = []
     if "\r" in rust_text:
         problems.append("the Rust output has a CR; lines must end in LF only")
-    want = python_text.split("\n")
-    got = rust_text.replace("\r", "").split("\n")
+    if not rust_text.endswith("\n"):
+        problems.append("the Rust output is missing its final LF")
+    want = python_text.removesuffix("\n").split("\n")
+    got = rust_text.replace("\r", "").removesuffix("\n").split("\n")
     if want[0] != got[0]:
         problems.append(f"header differs: {got[0][:80]!r} vs {want[0][:80]!r}")
     if len(want) != len(got):
-        problems.append(f"{len(got) - 2} rows vs {len(want) - 2} rows")
+        problems.append(f"{len(got) - 1} rows vs {len(want) - 1} rows")
     for row, (w, g) in enumerate(zip(want[1:], got[1:]), start=1):
         w, g = w.split(","), g.split(",")
         if w[0] != g[0]:
@@ -40,7 +44,11 @@ def compare(python_text, rust_text):
         if len(w) != len(g):
             problems.append(f"row {row}: {len(g)} cells vs {len(w)}")
             continue
-        diff = max((abs(float(a) - float(b)) for a, b in zip(w[1:], g[1:])), default=0.0)
+        bad = [c for c in w[1:] + g[1:] if not SIX_DECIMALS.fullmatch(c)]
+        if bad:
+            problems.append(f"row {row}: not a displacement with six decimals: {bad[0]!r}")
+            continue
+        diff = max(abs(float(a) - float(b)) for a, b in zip(w[1:], g[1:]))
         if diff > TOLERANCE_MM:
             problems.append(f"row {row}: a displacement differs by {diff:.3g} mm")
     return problems

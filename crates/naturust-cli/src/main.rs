@@ -144,19 +144,18 @@ fn render(model: &mut SwayModel, rows: &[input::Row]) -> Result<String, String> 
 }
 
 fn write_output(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
-    if path.as_os_str() == "-" {
+    let (result, name) = if path.as_os_str() == "-" {
         let mut stdout = io::stdout().lock();
-        return stdout
-            .write_all(bytes)
-            .and_then(|()| stdout.flush())
-            .map_err(|e| match e.kind() {
-                io::ErrorKind::BrokenPipe => Failure::ClosedPipe,
-                _ => Failure::Message(format!("cannot write standard output: {e}")),
-            });
-    }
-    let mut file =
-        File::create(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
-    file.write_all(bytes)
-        .and_then(|()| file.flush())
-        .map_err(|e| format!("cannot write {}: {e}", path.display()).into())
+        let result = stdout.write_all(bytes).and_then(|()| stdout.flush());
+        (result, "standard output".to_string())
+    } else {
+        let mut file =
+            File::create(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+        let result = file.write_all(bytes).and_then(|()| file.flush());
+        (result, path.display().to_string())
+    };
+    result.map_err(|e| match e.kind() {
+        io::ErrorKind::BrokenPipe => Failure::ClosedPipe,
+        _ => Failure::Message(format!("cannot write {name}: {e}")),
+    })
 }

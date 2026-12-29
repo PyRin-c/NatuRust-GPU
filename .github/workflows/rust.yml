@@ -49,6 +49,7 @@ jobs:
       - run: cargo doc --locked --workspace --no-deps
 
   cli-matches-natupy:
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
