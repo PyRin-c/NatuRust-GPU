@@ -13,6 +13,6 @@ def test_package_is_marked_typed():
 
 def test_stubtest_finds_no_difference():
     pytest.importorskip("mypy")
-    done = subprocess.run([sys.executable, "-m", "mypy.stubtest", "naturust", "naturust._naturust"],
+    done = subprocess.run([sys.executable, "-m", "mypy.stubtest", "naturust"],
                           capture_output=True, text=True, timeout=300)
     assert done.returncode == 0, done.stdout + done.stderr

@@ -1,0 +1,69 @@
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any, SupportsFloat, SupportsIndex, Union, final
+
+import numpy as np
+import numpy.typing as npt
+
+__all__ = ["NotAdultError", "SwayModel", "VertexMap", "arm_swing", "drive_from_poses"]
+
+_Vector = tuple[float, float, float]
+_Displacement = Union[Mapping[str, Iterable[SupportsFloat]], npt.ArrayLike]
+
+class NotAdultError(ValueError): ...
+
+@final
+class SwayModel:
+    def __new__(
+        cls,
+        volume_ml: float,
+        condition: str,
+        *,
+        adult: bool | None = None,
+        side: str = ...,
+        softness: float | None = None,
+        damping: float | None = None,
+    ) -> SwayModel: ...
+    def tune(self, *, softness: float | None = None, damping: float | None = None) -> None: ...
+    def reset(self) -> None: ...
+    def step(self, dt: float, drive: Iterable[SupportsFloat], arm: SupportsFloat = ...) -> dict[str, _Vector]: ...
+    def run(
+        self, dt: SupportsFloat, drives: npt.ArrayLike, arms: npt.ArrayLike | None = None
+    ) -> np.ndarray[Any, np.dtype[np.float64]]: ...
+    def positions(self, displacement: Mapping[str, Iterable[float]]) -> dict[str, _Vector]: ...
+    @property
+    def rest(self) -> dict[str, _Vector]: ...
+    @property
+    def volume_ml(self) -> float: ...
+    @property
+    def condition(self) -> str: ...
+    @property
+    def side(self) -> str: ...
+    @property
+    def softness(self) -> float: ...
+    @property
+    def damping(self) -> float: ...
+    def __copy__(self) -> SwayModel: ...
+    def __deepcopy__(self, memo: Any, /) -> SwayModel: ...
+
+@final
+class VertexMap:
+    def __new__(
+        cls,
+        vertices: npt.ArrayLike,
+        tip: npt.ArrayLike,
+        rest: _Displacement,
+        *,
+        size: float = 1.0,
+        spread: float = 0.022,
+        reach: float = 0.05,
+    ) -> VertexMap: ...
+    def __len__(self) -> int: ...
+    def weights(self, vertex: SupportsIndex) -> dict[str, float]: ...
+    def apply(
+        self, displacement: _Displacement, rotation: npt.ArrayLike | None = None
+    ) -> np.ndarray[Any, np.dtype[np.float64]]: ...
+
+def arm_swing(left_deg: float, right_deg: float) -> float: ...
+def drive_from_poses(
+    positions: Sequence[Sequence[float]], rotations: Sequence[Sequence[Sequence[float]]], fps: float, loop: object = None
+) -> list[list[float]]: ...
