@@ -58,7 +58,9 @@ fn step(c: &mut Criterion) {
         b.iter(|| {
             let (drive, arm) = &inputs[i];
             i = (i + 1) % INPUTS;
-            model.step(STEP_DT, black_box(drive), *arm).expect("valid input")
+            model
+                .step(STEP_DT, black_box(drive), *arm)
+                .expect("valid input")
         })
     });
 }
@@ -99,8 +101,8 @@ fn vertex_map_apply(c: &mut Criterion) {
             p.map(|x| x + SPREAD_M * random.normal())
         })
         .collect();
-    let map = VertexMap::new(&vertices, tip, rest, VertexMapOptions::default())
-        .expect("valid vertices");
+    let map =
+        VertexMap::new(&vertices, tip, rest, VertexMapOptions::default()).expect("valid vertices");
     let (sin, cos) = 0.3f64.sin_cos();
     let rotation = [[cos, 0.0, sin], [0.0, 1.0, 0.0], [-sin, 0.0, cos]];
     let displacement = Points::from(std::array::from_fn(|k| {
