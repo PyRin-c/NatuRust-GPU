@@ -170,20 +170,24 @@ impl SwayModel {
     /// Change softness and/or damping. This may be done in the middle of a motion.
     #[pyo3(signature = (*, softness = None, damping = None))]
     fn tune(
-        &mut self,
-        py: Python<'_>,
+        slf: &Bound<'_, Self>,
         softness: Option<&Bound<'_, PyAny>>,
         damping: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
-        let current = [
-            PyFloat::new(py, self.inner.softness()),
-            PyFloat::new(py, self.inner.damping()),
-        ];
+        let py = slf.py();
+        let current = {
+            let model = slf.try_borrow()?;
+            [
+                PyFloat::new(py, model.inner.softness()),
+                PyFloat::new(py, model.inner.damping()),
+            ]
+        };
         let [softness, damping] = parse_knobs([
             softness.unwrap_or(current[0].as_any()),
             damping.unwrap_or(current[1].as_any()),
         ])?;
-        self.inner
+        slf.try_borrow_mut()?
+            .inner
             .tune(Some(softness), Some(damping))
             .map_err(to_py_err)
     }
