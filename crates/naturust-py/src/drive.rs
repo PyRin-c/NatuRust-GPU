@@ -4,45 +4,35 @@ use pyo3::types::PyList;
 
 use crate::to_py_err;
 
-/// Exactly `N` numbers from a Python sequence; SPEC 9 rejects the extra values natupy ignores.
-fn numbers<const N: usize>(values: &Bound<'_, PyAny>, what: &'static str) -> PyResult<[f64; N]> {
-    let mut out = [0.0; N];
+/// Exactly `N` items of a Python iterable; SPEC 9 rejects the extra values natupy ignores.
+fn exactly<const N: usize, T: Copy + Default>(
+    values: &Bound<'_, PyAny>,
+    what: &str,
+    item: impl Fn(&Bound<'_, PyAny>) -> PyResult<T>,
+) -> PyResult<[T; N]> {
+    let mut out = [T::default(); N];
     let mut count = 0;
     for x in values.try_iter()? {
-        let x = x?;
-        match out.get_mut(count) {
-            Some(slot) => *slot = x.extract()?,
-            None => return Err(wrong_shape(what)),
-        }
+        let slot = out
+            .get_mut(count)
+            .ok_or_else(|| PyValueError::new_err(format!("invalid poses: {what}")))?;
+        *slot = item(&x?)?;
         count += 1;
     }
     if count == N {
         Ok(out)
     } else {
-        Err(wrong_shape(what))
+        Err(PyValueError::new_err(format!("invalid poses: {what}")))
     }
 }
 
-fn wrong_shape(what: &str) -> PyErr {
-    PyValueError::new_err(format!("invalid poses: {what}"))
+fn position(p: &Bound<'_, PyAny>) -> PyResult<[f64; 3]> {
+    exactly(p, "each position must have 3 values", |x| x.extract())
 }
 
 fn rotation(r: &Bound<'_, PyAny>) -> PyResult<[[f64; 3]; 3]> {
     const WHAT: &str = "each rotation must be 3 x 3";
-    let mut out = [[0.0; 3]; 3];
-    let mut count = 0;
-    for row in r.try_iter()? {
-        match out.get_mut(count) {
-            Some(slot) => *slot = numbers::<3>(&row?, WHAT)?,
-            None => return Err(wrong_shape(WHAT)),
-        }
-        count += 1;
-    }
-    if count == 3 {
-        Ok(out)
-    } else {
-        Err(wrong_shape(WHAT))
-    }
+    exactly(r, WHAT, |row| exactly(row, WHAT, |x| x.extract()))
 }
 
 /// Arm input from the upper-arm angles seen from the thorax (degrees, hanging = 0, forward = +).
@@ -69,7 +59,7 @@ pub fn drive_from_poses<'py>(
     }
     let positions = positions
         .try_iter()?
-        .map(|p| numbers::<3>(&p?, "each position must have 3 values"))
+        .map(|p| position(&p?))
         .collect::<PyResult<Vec<_>>>()?;
     let rotations = rotations
         .try_iter()?
