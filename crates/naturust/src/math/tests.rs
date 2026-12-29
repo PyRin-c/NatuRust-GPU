@@ -31,6 +31,10 @@ fn hinge_and_its_slope_match_the_reference() {
 
 #[test]
 fn lag_matches_the_reference() {
+    // exp and exp_m1 come from the platform's libm, whose last bits differ between systems.
     let y = lag(&[0.5, -1.0], &[0.1, 2.0], &[0.9, -3.0], 1.0 / 120.0, 0.018);
-    assert_eq!(y, [0.5113971283597787, -0.8859400241376619]);
+    let want = [0.5113971283597787, -0.8859400241376619];
+    for (got, want) in y.into_iter().zip(want) {
+        assert!((got - want).abs() < 1e-15, "{got:?}, want {want:?}");
+    }
 }
