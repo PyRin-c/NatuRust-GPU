@@ -120,7 +120,7 @@ fn vertex_map_apply(c: &mut Criterion) {
 /// P6: the crowd of `examples/crowd.rs`, 1,000 people on one thread, one frame.
 fn crowd_1000(c: &mut Criterion) {
     let mut crowd = crowd::Crowd::new(PEOPLE);
-    let mut out = vec![crowd::PersonFrame::default(); PEOPLE];
+    let mut out = vec![crowd::PersonFrame::default(); crowd.len()];
     crowd.step(1, &mut out);
     c.bench_function("crowd_1000", |b| {
         b.iter(|| {
