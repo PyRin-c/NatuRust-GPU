@@ -91,7 +91,7 @@ BAD_SHAPES = [
     ({"drives": np.zeros((4,))}, "drives"),
     ({"drives": np.zeros((4, 9, 1))}, "drives"),
     ({"drives": 1.0}, "drives"),
-    ({"arms": np.zeros((3,))}, "length"),
+    ({"arms": np.zeros((3,))}, "arms"),
     ({"arms": np.zeros((4, 1))}, "arms"),
     ({"arms": 0.0}, "arms"),
 ]
@@ -204,3 +204,30 @@ def test_run_started_while_another_run_computes_is_a_runtime_error():
             break
     with pytest.raises(RuntimeError):
         m.run(DT, WaitsForTheOtherRun())
+
+
+@pytest.mark.parametrize("drives,arms", [
+    (np.broadcast_to(np.float32(0), (1 << 50, 8)), None),
+    ([naturust.AT_REST], np.broadcast_to(0.0, (1 << 50,))),
+], ids=["drives", "arms"])
+def test_a_huge_input_of_the_wrong_shape_is_a_value_error_before_any_copy(drives, arms):
+    with pytest.raises(ValueError):
+        model().run(DT, drives, arms)
+
+
+def test_step_started_while_a_run_computes_is_a_runtime_error():
+    m = model()
+    worker = threading.Thread(target=m.run, args=(DT, np.tile(np.array(naturust.AT_REST), (300_000, 1))))
+
+    def drive_after_the_run():
+        worker.join()
+        yield from naturust.AT_REST
+
+    worker.start()
+    while True:
+        try:
+            m.softness
+        except RuntimeError:
+            break
+    with pytest.raises(RuntimeError):
+        m.step(DT, drive_after_the_run())

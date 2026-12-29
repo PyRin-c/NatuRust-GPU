@@ -234,3 +234,9 @@ def test_a_huge_index_is_an_index_error():
     vmap = naturust.VertexMap([TIPS["L"]], TIPS["L"], model().rest)
     with pytest.raises(IndexError):
         vmap.weights(10**5000)
+
+
+@pytest.mark.parametrize("option", ["size", "spread", "reach"])
+def test_an_option_too_large_for_a_float_is_a_value_error(option):
+    with pytest.raises(ValueError):
+        naturust.VertexMap([TIPS["L"]], TIPS["L"], model().rest, **{option: 10**400})

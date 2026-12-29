@@ -26,6 +26,8 @@ import naturust
 
 m = naturust.SwayModel(Decimal("400"), "none", adult=True, softness=Decimal("1.5"))
 moved = m.step(1 / 60, ["0"] * 9, "0")
+m.step(np.float32(1 / 60), naturust.AT_REST)
+naturust.drive_from_poses(np.zeros((3, 3)), np.stack([np.eye(3)] * 3), 60)
 m.positions(moved)
 frames = m.run(1 / 60, np.zeros((3, 9)), [0.0, 0.0, 0.0])
 vmap = naturust.VertexMap([(0.0, 1.0, 0.1)], (0.0, 1.0, 0.1), m.rest, size=1.1)
