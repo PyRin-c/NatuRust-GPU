@@ -57,7 +57,9 @@ def test_page_is_self_contained_and_labels_everyone(tmp_path, people):
     done, out = run(tmp_path, "--adult", "--people", str(people))
     assert done.returncode == 0, done.stderr
     html = out.read_text(encoding="utf-8")
-    assert re.search(r"https?:|//[a-z]|<link|<img|<iframe|@import|url\(|\bsrc=", html, re.I) is None
+    markup = re.sub(r'<script id="data" type="application/json">.*?</script>', "", html, flags=re.S)
+    assert re.search(r"https?:|//[a-z]|<link|<img|<iframe|@import|url\(|\bsrc=", markup, re.I) is None
+    assert re.search(r"https?:", html, re.I) is None
     assert re.search(r"<button[^>]*>\s*Play", html) and re.search(r"<button[^>]*>\s*Stop", html)
     assert "not an FEM mesh" in html and "interpolat" in html
     data = page_data(html)
@@ -132,3 +134,9 @@ def test_page_frames_decode_to_step_within_the_stored_resolution(tmp_path):
         expected = step_displacements(naturust.SwayModel(volume, condition, adult=True, side=side), drives, arms)
         recorded = expected[-data["frames"]:]
         assert np.max(np.abs(frames[:, points] - recorded)) <= data["scale_m"] / 2 + 1e-12
+
+
+def test_no_quad_folds_or_crosses_in_any_frame_of_36_people():
+    folded = [(label, key, k) for label, sides in viewer.simulate(36) for key, (surf, frames) in sides.items()
+              for k, f in enumerate(frames) if viewer.fold_count(surf, surf.vertices + f)]
+    assert folded == []

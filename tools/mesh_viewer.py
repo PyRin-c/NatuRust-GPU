@@ -1,44 +1,214 @@
-"""Write one self-contained page that plays the surface mesh of one person or a crowd."""
+"""Write one self-contained page that plays the surface mesh of one person or of a crowd.
+
+python tools/mesh_viewer.py --adult [--people 1] [-o mesh.html]
+
+The surface is an interpolation through the 19 points of SwayModel, not an FEM mesh (SPEC 12).
+"""
 import argparse
+import base64
+import json
+import math
+import sys
 from pathlib import Path
+from typing import NamedTuple
+
+import numpy as np
 
 import naturust
 
-FPS, LOOP_FRAMES = 60, 24
+FPS, HZ, LOOP_FRAMES = 60, 2.5, 24
 DT = 1 / FPS
+WARMUP_LOOPS = 20
+PHASE_STEP = 0.25
 MAX_PEOPLE = 96
-CASES = [(v, c) for v in naturust.VOLUMES_ML for c in naturust.CONDITIONS]
+SPREAD, REACH = 0.018, 0.5
+COLUMNS = (("T1", "U1", "M1", "N1"), ("T2", "U2", "M2", "N2", "B2"), ("U3", "M3", "N3", "B3"),
+           ("U4", "M4", "N4"), ("U5", "M5", "N5"))
+ROW_STEPS, COLUMN_STEPS = 24, 4
+TEMPLATE = (Path(__file__).with_name("mesh_viewer.html")).read_text(encoding="utf-8")
+
+
+class Surface(NamedTuple):
+    vertices: np.ndarray  # (rows * columns, 3), row-major, metres
+    quads: np.ndarray     # (Q, 4) vertex indices around each grid cell
+    points: np.ndarray    # (19,) vertex index of each point, in POINTS order
+    shape: tuple          # (rows, columns)
 
 
 def person(i):
-    volume, condition = CASES[i % len(CASES)]
-    return volume, condition, float(i % LOOP_FRAMES)
+    """Volume, condition and phase in frames. Neighbours differ in all three; the first 36 are the 36 cases.
+
+    The first person is 743.54 mL without support, the case the FEM tuning used.
+    """
+    turn, slot = divmod(i % 36, 9)
+    volumes, conditions = naturust.VOLUMES_ML, naturust.CONDITIONS
+    return volumes[(slot + 6) % 9], conditions[(slot + turn) % len(conditions)], i * PHASE_STEP
+
+
+def pose(t):
+    """examples/bounce.py at frame t, which may be fractional."""
+    a = 2 * math.pi * HZ * t / FPS
+    yaw = 0.10 * math.sin(a)
+    rotation = [[math.cos(yaw), 0, math.sin(yaw)], [0, 1, 0], [-math.sin(yaw), 0, math.cos(yaw)]]
+    return (0.0, 1.19 + 0.04 * math.cos(a), 0.0), rotation, naturust.arm_swing(20 * math.sin(a), -20 * math.sin(a))
 
 
 def person_input(phase):
-    raise NotImplementedError
+    """Drives and arm swings for the warm-up loops followed by the loop that is shown."""
+    positions, rotations, arms = zip(*(pose(f + phase) for f in range(LOOP_FRAMES)))
+    drives = np.array(naturust.drive_from_poses(positions, rotations, FPS, loop=True), dtype=float)
+    repeat = WARMUP_LOOPS + 1
+    return np.tile(drives, (repeat, 1)), np.tile(np.array(arms, dtype=float), repeat)
+
+
+def spline_weights(knots, ts):
+    """Rows of linear weights: a cubic Hermite spline through values at knots, evaluated at ts.
+
+    The slope at a knot is the difference of its neighbours (one-sided at the ends), as in a Catmull-Rom spline.
+    This overshoots less than a natural spline, which folded the mesh near T1. At a knot the row is exactly one 1
+    and zeros, so the spline passes through the values bit for bit.
+    """
+    n, h = len(knots), np.diff(knots)
+    slope = np.zeros((n, n))
+    slope[0, :2] = -1 / h[0], 1 / h[0]
+    slope[-1, -2:] = -1 / h[-1], 1 / h[-1]
+    for k in range(1, n - 1):
+        slope[k, k - 1], slope[k, k + 1] = -1 / (h[k - 1] + h[k]), 1 / (h[k - 1] + h[k])
+    weights = np.zeros((len(ts), n))
+    for row, t in enumerate(ts):
+        k = min(int(np.searchsorted(knots, t, side="right")) - 1, n - 2)
+        u = (t - knots[k]) / h[k]
+        weights[row] = h[k] * ((u * u * u - 2 * u * u + u) * slope[k] + (u * u * u - u * u) * slope[k + 1])
+        weights[row, k] += 2 * u * u * u - 3 * u * u + 1
+        weights[row, k + 1] += 3 * u * u - 2 * u * u * u
+    return weights
+
+
+def grid_shape():
+    return ROW_STEPS + 1, COLUMN_STEPS * (len(COLUMNS) - 1) + 1
 
 
 def surface(rest):
-    raise NotImplementedError
+    """Cubic splines down each column of points, then across the columns at every row."""
+    rows, columns = grid_shape()
+    along = np.arange(rows) / ROW_STEPS
+    curves, points = [], {}
+    for c, names in enumerate(COLUMNS):
+        nodes = [k * ROW_STEPS // (len(names) - 1) for k in range(len(names))]
+        values = np.array([rest[name] for name in names])
+        curves.append(spline_weights(np.array(nodes) / ROW_STEPS, along) @ values)
+        points.update({name: node * columns + c * COLUMN_STEPS for name, node in zip(names, nodes)})
+    across = spline_weights(np.arange(len(COLUMNS)) / (len(COLUMNS) - 1), np.arange(columns) / (columns - 1))
+    stacked = np.stack(curves, axis=1)  # (rows, len(COLUMNS), 3)
+    vertices = np.einsum("ic,rcx->rix", across, stacked).reshape(-1, 3)
+    corner = np.arange(rows * columns).reshape(rows, columns)[:-1, :-1].ravel()
+    quads = np.stack([corner, corner + columns, corner + columns + 1, corner + 1], axis=1)
+    return Surface(vertices, quads, np.array([points[name] for name in naturust.POINTS]), (rows, columns))
 
 
 def fold_count(surf, vertices):
-    raise NotImplementedError
+    """Quads whose two triangles face apart, or that face apart from a neighbour: folds and crossings."""
+    v = vertices[surf.quads]
+    first = np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0])
+    second = np.cross(v[:, 2] - v[:, 0], v[:, 3] - v[:, 0])
+    crossed = np.einsum("qx,qx->q", first, second) <= 0
+    normal = (first + second).reshape(surf.shape[0] - 1, surf.shape[1] - 1, 3)
+    down = np.einsum("rcx,rcx->rc", normal[1:], normal[:-1]) <= 0
+    side = np.einsum("rcx,rcx->rc", normal[:, 1:], normal[:, :-1]) <= 0
+    return int(crossed.sum() + down.sum() + side.sum())
 
 
 def side_frames(model, drives, arms):
-    raise NotImplementedError
+    """The surface of one side and its vertex displacement at every frame, in metres.
+
+    VertexMap blends the 19 displacements with Gaussian weights. The displacements are first solved through the
+    weights at the 19 point vertices, so the surface passes exactly through every computed point.
+    """
+    surf = surface(model.rest)
+    vertex_map = naturust.VertexMap(surf.vertices, model.rest["N3"], model.rest, spread=SPREAD, reach=REACH)
+    at_points = np.zeros((19, 19))
+    for row, vertex in enumerate(surf.points):
+        for name, w in vertex_map.weights(int(vertex)).items():
+            at_points[row, naturust.POINTS.index(name)] = w
+    displacements = model.run(DT, drives, arms)
+    frames = np.stack([vertex_map.apply(np.linalg.solve(at_points, d)) for d in displacements])
+    return surf, frames
+
+
+def simulate(people):
+    crowd = []
+    for i in range(people):
+        volume, condition, phase = person(i)
+        drives, arms = person_input(phase)
+        sides = {}
+        for side, key in (("L", "left"), ("R", "right")):
+            surf, frames = side_frames(naturust.SwayModel(volume, condition, adult=True, side=side), drives, arms)
+            sides[key] = (surf, frames)
+        crowd.append((f"{volume:g} mL, {condition}", sides))
+    return crowd
+
+
+def encode(array, dtype):
+    return base64.b64encode(np.ascontiguousarray(array, dtype=dtype).tobytes()).decode("ascii")
+
+
+def nice_ceiling_mm(value_m):
+    mm = 1000 * value_m
+    step = 10 if mm > 20 else 5 if mm > 5 else 1
+    return max(step, step * math.ceil(mm / step))
+
+
+def page(crowd):
+    shown = [{key: (surf, frames[-LOOP_FRAMES:]) for key, (surf, frames) in sides.items()} for _, sides in crowd]
+    largest = max(np.abs(frames).max() for sides in shown for _, frames in sides.values())
+    magnitude = max(np.linalg.norm(frames, axis=2).max() for sides in shown for _, frames in sides.values())
+    scale = max(float(largest), 1e-9) / 32767
+    first = shown[0]["left"][0]
+    data = {
+        "frames": LOOP_FRAMES, "fps": FPS, "scale_m": scale, "legend_mm": nice_ceiling_mm(magnitude),
+        "shape": list(first.shape), "points": first.points.tolist(),
+        "people": [{"label": label, **{key: {"rest": encode(surf.vertices, "<f4"),
+                                             "frames": encode(np.round(frames / scale), "<i2")}
+                                       for key, (surf, frames) in sides.items()}}
+                   for (label, _), sides in zip(crowd, shown)],
+    }
+    return (TEMPLATE.replace("__SPREAD_MM__", f"{1000 * SPREAD:g}")
+            .replace("__DATA__", json.dumps(data).replace("</", "<\\/")))
+
+
+def count(text):
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected an integer, got {text!r}") from None
+    if not 1 <= value <= MAX_PEOPLE:
+        raise argparse.ArgumentTypeError(f"must be from 1 to {MAX_PEOPLE}, got {value}")
+    return value
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(prog="mesh_viewer.py", allow_abbrev=False,
+                                     description="Write a page that plays the surface mesh of one person or a crowd.")
+    parser.add_argument("--adult", action="store_true", help="state that every body is an adult (required)")
+    parser.add_argument("--people", type=count, default=1, help=f"1 to {MAX_PEOPLE}, laid out in a grid")
+    parser.add_argument("-o", "--output", type=Path, default=Path("mesh.html"))
+    args = parser.parse_args(argv)
+    if not args.adult:
+        parser.error("--adult is required: the model is only for adult bodies")
+    return args
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="mesh_viewer.py")
-    parser.add_argument("--adult", action="store_true")
-    parser.add_argument("--people", type=int, default=1)
-    parser.add_argument("-o", "--output", type=Path, default=Path("mesh.html"))
-    args = parser.parse_args(argv)
-    args.output.write_text("", encoding="utf-8")
+    args = parse_args(argv)
+    crowd = simulate(args.people)
+    seam = max(np.abs(frames[-LOOP_FRAMES - 1] - frames[-1]).max()
+               for _, sides in crowd for _, frames in sides.values())
+    text = page(crowd)
+    args.output.write_text(text, encoding="utf-8")
+    print(f"wrote {args.output} ({len(text.encode('utf-8')) / 1e6:.2f} MB, {args.people} {'person' if args.people == 1 else 'people'}, "
+          f"loop seam {1000 * seam:.3f} mm)")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
