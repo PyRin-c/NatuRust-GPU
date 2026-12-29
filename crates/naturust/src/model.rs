@@ -173,6 +173,17 @@ impl SwayModel {
         })))
     }
 
+    pub fn run(
+        &mut self,
+        dt: f64,
+        drives: &[Drive],
+        arms: &[f64],
+        out: &mut [Points],
+    ) -> Result<(), Error> {
+        let _ = (dt, drives, arms, out);
+        Ok(())
+    }
+
     /// Change softness and/or damping, also in the middle of a motion. `None` keeps the value.
     /// If either is out of range, neither changes.
     pub fn tune(&mut self, softness: Option<f64>, damping: Option<f64>) -> Result<(), Error> {
