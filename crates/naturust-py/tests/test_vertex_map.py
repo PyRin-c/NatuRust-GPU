@@ -210,3 +210,27 @@ def test_one_map_serves_several_threads_at_once():
     for t in threads:
         t.join()
     assert results == [True] * 4
+
+
+def test_a_defaultdict_without_points_is_a_value_error_and_is_not_filled():
+    from collections import defaultdict
+
+    vmap = naturust.VertexMap([TIPS["L"]], TIPS["L"], model().rest)
+    displacement = defaultdict(lambda: (0.0, 0.0, 0.0))
+    with pytest.raises(ValueError):
+        vmap.apply(displacement)
+    assert len(displacement) == 0
+
+
+@pytest.mark.parametrize("value", [np.zeros((1, 3)), (0.0, 0.0), (0.0, 0.0, 0.0, 0.0)])
+def test_a_point_of_the_wrong_shape_is_a_value_error(value):
+    m = model()
+    vmap = naturust.VertexMap([TIPS["L"]], TIPS["L"], m.rest)
+    with pytest.raises(ValueError):
+        vmap.apply({**m.rest, "T1": value})
+
+
+def test_a_huge_index_is_an_index_error():
+    vmap = naturust.VertexMap([TIPS["L"]], TIPS["L"], model().rest)
+    with pytest.raises(IndexError):
+        vmap.weights(10**5000)

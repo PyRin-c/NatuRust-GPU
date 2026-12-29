@@ -170,3 +170,37 @@ def test_a_model_in_the_middle_of_run_is_a_runtime_error_from_another_thread(use
     worker.join()
     assert errors, "the use never overlapped the run"
     assert m.softness == 1.0
+
+
+def test_an_unaligned_view_converts_like_its_aligned_copy():
+    drives, arms = frames(8)
+    packed = np.zeros(8, dtype=[("tag", "u1"), ("d", "f8", (9,))])
+    packed["d"] = drives
+    unaligned = packed["d"]
+    assert not unaligned.flags.aligned
+    np.testing.assert_array_equal(model().run(DT, unaligned, arms), model().run(DT, np.array(unaligned), arms))
+
+
+@pytest.mark.parametrize("dt,drives", [(10**400, [naturust.AT_REST]), (DT, [[10**400] * 9])], ids=["dt", "drives"])
+def test_a_number_too_large_for_a_float_is_a_value_error(dt, drives):
+    with pytest.raises(ValueError):
+        model().run(dt, drives)
+
+
+def test_run_started_while_another_run_computes_is_a_runtime_error():
+    m = model()
+    worker = threading.Thread(target=m.run, args=(DT, np.tile(np.array(naturust.AT_REST), (300_000, 1))))
+
+    class WaitsForTheOtherRun:
+        def __array__(self, dtype=None, copy=None):
+            worker.join()
+            return np.zeros((1, 9))
+
+    worker.start()
+    while True:
+        try:
+            m.softness
+        except RuntimeError:
+            break
+    with pytest.raises(RuntimeError):
+        m.run(DT, WaitsForTheOtherRun())

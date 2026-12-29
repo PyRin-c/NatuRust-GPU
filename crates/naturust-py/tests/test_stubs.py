@@ -16,3 +16,28 @@ def test_stubtest_finds_no_difference():
     done = subprocess.run([sys.executable, "-m", "mypy.stubtest", "naturust"],
                           capture_output=True, text=True, timeout=300)
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+USAGE = """
+from decimal import Decimal
+
+import numpy as np
+import naturust
+
+m = naturust.SwayModel(Decimal("400"), "none", adult=True, softness=Decimal("1.5"))
+moved = m.step(1 / 60, ["0"] * 9, "0")
+m.positions(moved)
+frames = m.run(1 / 60, np.zeros((3, 9)), [0.0, 0.0, 0.0])
+vmap = naturust.VertexMap([(0.0, 1.0, 0.1)], (0.0, 1.0, 0.1), m.rest, size=1.1)
+world: np.ndarray = vmap.apply(frames[0], np.eye(3))
+weights: dict[str, float] = vmap.weights(0)
+"""
+
+
+def test_mypy_accepts_calls_the_bindings_accept(tmp_path):
+    pytest.importorskip("mypy")
+    script = tmp_path / "usage.py"
+    script.write_text(USAGE)
+    done = subprocess.run([sys.executable, "-m", "mypy", "--strict", "--no-incremental", str(script)],
+                          capture_output=True, text=True, timeout=300, cwd=tmp_path)
+    assert done.returncode == 0, done.stdout + done.stderr
