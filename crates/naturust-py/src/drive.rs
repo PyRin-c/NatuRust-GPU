@@ -13,10 +13,11 @@ fn exactly<const N: usize, T: Copy + Default>(
     let mut out = [T::default(); N];
     let mut count = 0;
     for x in values.try_iter()? {
+        let x = x?;
         let slot = out
             .get_mut(count)
             .ok_or_else(|| PyValueError::new_err(format!("invalid poses: {what}")))?;
-        *slot = item(&x?)?;
+        *slot = item(&x)?;
         count += 1;
     }
     if count == N {

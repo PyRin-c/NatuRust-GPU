@@ -196,7 +196,7 @@ impl SwayModel {
     /// Advance by dt seconds and return {point: (x, y, z)}, the displacement from standing, in metres.
     #[pyo3(signature = (dt, drive, arm = Given::Missing))]
     fn step<'py>(
-        &mut self,
+        slf: &Bound<'py, Self>,
         py: Python<'py>,
         dt: &Bound<'py, PyAny>,
         drive: &Bound<'py, PyAny>,
@@ -225,7 +225,12 @@ impl SwayModel {
             angular_velocity: [d[3], d[4], d[5]],
             angular_acceleration: [d[6], d[7], d[8]],
         };
-        let moved = self.inner.step(dt_value, &drive, p).map_err(to_py_err)?;
+        // Borrowed only now: converting the drive may run Python code that reads this model.
+        let moved = slf
+            .try_borrow_mut()?
+            .inner
+            .step(dt_value, &drive, p)
+            .map_err(to_py_err)?;
         points_dict(py, &moved)
     }
 
