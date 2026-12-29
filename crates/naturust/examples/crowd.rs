@@ -31,9 +31,7 @@ struct Args {
 }
 
 fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
-    let mut args = args
-        .into_iter()
-        .map(|a| a.into_string().expect("argument is valid Unicode"));
+    let mut args = args.into_iter().map(|a| a.to_string_lossy().into_owned());
     let (mut adult, mut find_max) = (false, false);
     let (mut people, mut threads, mut frames) = (None, 1, 120);
     while let Some(arg) = args.next() {
@@ -102,6 +100,7 @@ fn measure(people: usize, threads: usize, frames: usize) -> Stats {
         .map(|_| {
             let start = Instant::now();
             crowd.step(threads, &mut out);
+            std::hint::black_box(&out);
             start.elapsed().as_secs_f64() * 1e3
         })
         .collect();
@@ -185,6 +184,7 @@ mod tests {
             .map(|_| {
                 let mut out = vec![PersonFrame::default(); people];
                 crowd.step(threads, &mut out);
+                std::hint::black_box(&out);
                 out
             })
             .collect()
@@ -320,8 +320,12 @@ mod tests {
 
     #[test]
     fn every_requested_thread_gets_people_when_there_are_enough() {
-        assert_eq!(worker_ranges(9, 4), [0..3, 3..5, 5..7, 7..9]);
-        assert_eq!(worker_ranges(2, 4), [0..1, 1..2]);
-        assert_eq!(worker_ranges(8, 1), [0..8]);
+        let spans = |people, threads| -> Vec<(usize, usize)> {
+            let ranges = worker_ranges(people, threads);
+            ranges.into_iter().map(|r| (r.start, r.end)).collect()
+        };
+        assert_eq!(spans(9, 4), [(0, 3), (3, 5), (5, 7), (7, 9)]);
+        assert_eq!(spans(2, 4), [(0, 1), (1, 2)]);
+        assert_eq!(spans(8, 1), [(0, 8)]);
     }
 }

@@ -4,6 +4,7 @@
 //! `f`, entry `(i + f) % 24` of the looping bounce of `examples/bounce.py`.
 
 use std::f64::consts::PI;
+use std::ops::Range;
 use std::thread;
 
 use naturust::{
@@ -59,11 +60,17 @@ impl Bounce {
 
 /// How `people` people are split between `threads` workers: contiguous, sizes differing by at
 /// most one, and no empty worker.
-pub fn worker_ranges(people: usize, threads: usize) -> Vec<std::ops::Range<usize>> {
-    let chunk = people.div_ceil(threads.max(1)).max(1);
-    (0..people)
-        .step_by(chunk)
-        .map(|start| start..(start + chunk).min(people))
+pub fn worker_ranges(people: usize, threads: usize) -> Vec<Range<usize>> {
+    let workers = threads.clamp(1, people.max(1));
+    let (size, extra) = (people / workers, people % workers);
+    let mut start = 0;
+    (0..workers)
+        .map(|k| {
+            let end = start + size + usize::from(k < extra);
+            let range = start..end;
+            start = end;
+            range
+        })
         .collect()
 }
 
@@ -101,15 +108,18 @@ impl Crowd {
     /// Panics if `out` does not hold one entry per person.
     pub fn step(&mut self, threads: usize, out: &mut [PersonFrame]) {
         assert_eq!(out.len(), self.people.len(), "one output per person");
-        let chunk = self.people.len().div_ceil(threads.max(1)).max(1);
         let (bounce, frame) = (&self.bounce, self.frame);
-        if threads <= 1 {
+        let ranges = worker_ranges(self.people.len(), threads);
+        if ranges.len() == 1 {
             step_people(bounce, frame, 0, &mut self.people, out);
         } else {
             thread::scope(|scope| {
-                let chunks = self.people.chunks_mut(chunk).zip(out.chunks_mut(chunk));
-                for (k, (people, out)) in chunks.enumerate() {
-                    scope.spawn(move || step_people(bounce, frame, k * chunk, people, out));
+                let (mut people, mut out) = (self.people.as_mut_slice(), out);
+                for range in ranges {
+                    let (mine, rest) = people.split_at_mut(range.len());
+                    let (mine_out, rest_out) = out.split_at_mut(range.len());
+                    (people, out) = (rest, rest_out);
+                    scope.spawn(move || step_people(bounce, frame, range.start, mine, mine_out));
                 }
             });
         }
