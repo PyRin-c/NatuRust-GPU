@@ -48,6 +48,29 @@ jobs:
       - run: cargo test --locked --workspace
       - run: cargo doc --locked --workspace --no-deps
 
+  python:
+    runs-on: ubuntu-24.04  # newer images do not offer Python 3.9
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: python -m pip install "maturin>=1.9.4,<2" pytest
+      - run: maturin build --release --locked -m crates/naturust-py/Cargo.toml -o dist
+      - run: python -m pip install dist/naturust-*.whl
+      - name: naturust against natupy (N2, N5) and the Python API
+        run: python -m pytest crates/naturust-py/tests
+      - name: C1, tests/test_model.py with natupy replaced
+        run: python tools/with_naturust.py -m pytest -p no:cacheprovider tests/test_model.py
+      - name: C2, validate.py with natupy replaced
+        run: python tools/with_naturust.py validation/validate.py --check
+
   msrv:
     runs-on: ubuntu-24.04
     steps:
