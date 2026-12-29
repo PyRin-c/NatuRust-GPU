@@ -121,6 +121,24 @@ def test_mismatch_of_one_millionth_mm_fails_without_writing_html(tmp_path, monke
     assert "differ" in capsys.readouterr().err
 
 
+def test_nan_in_a_later_point_fails_without_writing_html(tmp_path, monkeypatch):
+    real = naturust.SwayModel
+
+    class LateNan:
+        def __init__(self, *args, **kwargs):
+            self.model = real(*args, **kwargs)
+
+        def step(self, *args):
+            points = self.model.step(*args)
+            x, _, z = points["B3"]
+            return {**points, "B3": (x, math.nan, z)}
+
+    monkeypatch.setattr(naturust, "SwayModel", LateNan)
+    out = tmp_path / "crowd.html"
+    assert load_tool().main(["--adult", "--people", "2", "--frames", "3", "-o", str(out)]) == 1
+    assert not out.exists()
+
+
 def test_first_frame_is_left_out_of_the_time_statistics(tmp_path, monkeypatch, capsys):
     real = naturust.SwayModel
     calls = []
