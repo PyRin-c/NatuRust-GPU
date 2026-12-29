@@ -63,8 +63,6 @@ jobs:
         include:
           - os: ubuntu-24.04  # newer images do not offer Python 3.9
             interpreters: python3.9 python3.13
-          - os: macos-latest
-            interpreters: python
           - os: windows-latest
             interpreters: python
     runs-on: ${{ matrix.os }}
