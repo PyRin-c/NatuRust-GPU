@@ -112,6 +112,39 @@ on motion outside the fit, the mean error was 0.61 mm (RMSE over 19 points) and 
   smaller at 30 fps. Use 60 fps or more.
 - The FEM used one adult body shape, one set of material values and a coarse mesh. People differ.
 
+## Rust version (planned)
+
+This fork, NatuRust, plans to port NatuPy to Rust. **The port is not available yet**: everything above describes the
+Python version, which stays in the repository as the reference.
+
+**Goals**
+
+- **Same results, much faster.** The equations and coefficients do not change. The target is a difference of less than
+  1e-9 mm from the Python version.
+- **Many characters and large batches.** One or two characters at 60 fps already run in Python. The port is for crowds,
+  processing many motions, and parameter searches.
+- **Use from Rust and from Python.** A Rust library, a command-line program, and a Python package named `naturust` with the
+  same API as `natupy`, plus a `run()` call that processes many frames at once.
+- **Mesh vertices.** Spread the displacement of the 19 points over any number of vertices, as `examples/character.py` does.
+
+An early prototype gave these times for one step (400 mL, `none`, 60 fps, Apple M2):
+
+| | Time per step |
+|---|---|
+| NatuPy, Python 3.14 | 622 µs |
+| Rust prototype, called from Rust | 2.84 µs (about 220 times faster) |
+
+Spreading one frame over 10,000 vertices took about 0.26 ms in a separate prototype.
+
+**Not goals**
+
+- **Better accuracy.** The port has the same differences from FEM as the Python version. The vertex feature makes the
+  surface smoother, but adds no detail between the 19 points.
+- New sizes, conditions or physics, and more points in the model itself. These need new FEM data.
+- A GPU version, WebAssembly, and a C interface for engines such as Unity and Unreal.
+
+The port is also for adult bodies only, and will require the same confirmation.
+
 ## Paper
 
 The derivation, the fitting procedure and the full validation are described in a three-page report, in English and in Japanese:
