@@ -54,7 +54,7 @@ def main():
         for name, value, expected in zip(("tip_range_mm", "seconds_until_below_1mm"), got, (row[4], row[6])):
             diff = abs(value - float(expected))
             worst = max(worst, diff)
-            if diff > TOLERANCE:
+            if not diff <= TOLERANCE:
                 errors.append(f"{key}: {name} {value:.4f}, expected {expected}")
     if errors:
         sys.exit("check_tuning: differs from tuning.csv\n" + "\n".join(errors))
