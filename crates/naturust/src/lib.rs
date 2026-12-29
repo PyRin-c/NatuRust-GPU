@@ -2,7 +2,9 @@
 
 mod coefficients;
 mod drive;
+mod dynamics;
 mod error;
+mod math;
 mod types;
 mod vertex_map;
 
