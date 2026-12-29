@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 
 mod coefficients;
+mod dynamics;
 mod error;
+mod math;
 mod types;
 
 pub use error::Error;
