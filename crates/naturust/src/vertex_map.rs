@@ -115,7 +115,7 @@ impl VertexMap {
             }
             let local = sum.map(|s| self.size * s);
             *slot = match rotation {
-                Some(r) => r.map(|row| row[0] * local[0] + row[1] * local[1] + row[2] * local[2]),
+                Some(r) => r.map(|row| (0..3).fold(0.0, |sum, a| sum + row[a] * local[a])),
                 None => local,
             };
         }
