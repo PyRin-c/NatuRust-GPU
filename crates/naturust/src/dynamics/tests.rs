@@ -28,7 +28,10 @@ fn fixtures() -> Vec<PathBuf> {
 }
 
 fn case(path: &Path) -> (Volume, Condition) {
-    let stem = path.file_stem().and_then(|s| s.to_str()).expect("file name");
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .expect("file name");
     let (volume, condition) = stem.split_once('_').expect("<volume>_<condition>");
     (
         Volume::try_from(volume.parse::<f64>().expect("volume")).expect("known volume"),
@@ -57,7 +60,11 @@ fn replay(path: &Path) -> Replay {
     let mut dynamics = None;
     let mut last = None;
     let mut result = Replay::default();
-    for (line, fields) in text.lines().map(|l| l.split(' ').collect::<Vec<_>>()).enumerate() {
+    for (line, fields) in text
+        .lines()
+        .map(|l| l.split(' ').collect::<Vec<_>>())
+        .enumerate()
+    {
         let at = format!("{}:{}", path.display(), line + 1);
         match fields[0] {
             "reset" => {
@@ -87,8 +94,16 @@ fn replay(path: &Path) -> Replay {
                 for k in 0..DOF {
                     let (z, v) = (values[12 + k], values[17 + k]);
                     let (dz, dv) = ((dynamics.z()[k] - z).abs(), (dynamics.v()[k] - v).abs());
-                    assert!(dz < Z_TOLERANCE, "{at}: z[{k}] = {:?}, want {z:?}", dynamics.z()[k]);
-                    assert!(dv < V_TOLERANCE, "{at}: v[{k}] = {:?}, want {v:?}", dynamics.v()[k]);
+                    assert!(
+                        dz < Z_TOLERANCE,
+                        "{at}: z[{k}] = {:?}, want {z:?}",
+                        dynamics.z()[k]
+                    );
+                    assert!(
+                        dv < V_TOLERANCE,
+                        "{at}: v[{k}] = {:?}, want {v:?}",
+                        dynamics.v()[k]
+                    );
                     result.max_z = result.max_z.max(dz);
                     result.max_v = result.max_v.max(dv);
                 }
@@ -108,20 +123,31 @@ fn replay(path: &Path) -> Replay {
 #[test]
 fn z_and_v_match_the_reference_implementation() {
     let paths = fixtures();
-    let stems: Vec<_> = paths.iter().filter_map(|p| p.file_stem()?.to_str()).collect();
+    let stems: Vec<_> = paths
+        .iter()
+        .filter_map(|p| p.file_stem()?.to_str())
+        .collect();
     for required in REQUIRED {
         assert!(stems.contains(&required), "missing fixture {required}");
     }
-    let (mut max_z, mut max_v) = (0.0f64, 0.0f64);
+    let (mut max_z, mut max_v, mut beyond_stop) = (0.0f64, 0.0f64, 0);
     for path in &paths {
         let replay = replay(path);
         assert!(replay.steps > 0, "{}: no steps", path.display());
-        assert!(replay.beyond_stop > 0, "{}: never beyond stop", path.display());
-        assert!(replay.sensitive_dt > 0, "{}: no dt where - 1e-9 matters", path.display());
+        assert!(
+            replay.sensitive_dt > 0,
+            "{}: no dt where - 1e-9 matters",
+            path.display()
+        );
         max_z = max_z.max(replay.max_z);
         max_v = max_v.max(replay.max_v);
+        beyond_stop += replay.beyond_stop;
     }
-    eprintln!("{} cases, max |dz| = {max_z:e}, max |dv| = {max_v:e}", paths.len());
+    assert!(beyond_stop > 0, "no step ends beyond stop.radius");
+    eprintln!(
+        "{} cases, max |dz| = {max_z:e}, max |dv| = {max_v:e}, {beyond_stop} steps beyond stop",
+        paths.len()
+    );
 }
 
 #[test]

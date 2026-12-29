@@ -9,7 +9,10 @@ fn dot_adds_left_to_right_without_compensation() {
 
 #[test]
 fn cross_matches_the_reference() {
-    assert_eq!(cross(&[0.1, -2.5, 3.7], &[4.2, 0.3, -1.1]), [1.64, 15.65, 10.53]);
+    assert_eq!(
+        cross(&[0.1, -2.5, 3.7], &[4.2, 0.3, -1.1]),
+        [1.64, 15.65, 10.53]
+    );
 }
 
 #[test]
