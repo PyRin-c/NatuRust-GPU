@@ -92,3 +92,16 @@ ZERO = [[0.0] * 3] * 3
 def test_inputs_natupy_lets_through_or_crashes_on_are_value_errors(positions, rotations, fps):
     with pytest.raises(ValueError):
         naturust.drive_from_poses(positions, rotations, fps)
+
+
+def test_an_exception_from_a_position_iterator_is_not_hidden():
+    def broken():
+        yield from (0.0, 1.0, 0.0)
+        raise KeyError("from the iterator")
+
+    class Position:
+        def __iter__(self):
+            return broken()
+
+    with pytest.raises(KeyError):
+        naturust.drive_from_poses([Position()] * 3, [IDENTITY] * 3, 60)

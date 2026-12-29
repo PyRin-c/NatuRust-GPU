@@ -50,3 +50,23 @@ def test_runs_a_module_with_m(tmp_path):
     done = run(tmp_path, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_model.py", "-k", "arm_swing or only_adults")
     assert done.returncode == 0, done.stdout + done.stderr
     assert "2 passed" in done.stdout
+
+
+def test_qualified_submodule_access_works(tmp_path):
+    done = run(tmp_path, code=(
+        "import natupy.model, natupy.drive, naturust\n"
+        "print(natupy.model.SwayModel is naturust.SwayModel, natupy.drive.arm_swing is naturust.arm_swing)\n"))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "True True"
+
+
+def test_runs_natupy_as_a_module(tmp_path):
+    done = run(tmp_path, "-m", "natupy", "--help")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("usage: naturust ")
+
+
+def test_fails_when_one_alias_is_lost(tmp_path):
+    done = run(tmp_path, code="import sys\ndel sys.modules['natupy.drive']\n")
+    assert done.returncode != 0
+    assert "natupy is not naturust" in done.stderr

@@ -214,3 +214,11 @@ def test_import_and_step_work_without_numpy():
 def test_explicit_none_side_is_rejected_like_natupy():
     reference, ours = both(lambda m: m.SwayModel(400, "none", adult=True, side=None))
     assert ours == reference and reference[0] == "ValueError"
+
+
+def test_drive_generator_may_read_the_model_during_step():
+    model, reference = naturust.SwayModel(400, "none", adult=True), natupy.SwayModel(400, "none", adult=True)
+    for m in (model, reference):
+        m.step(DT, natupy.AT_REST)
+    got = model.step(DT, (x * model.softness for x in synthetic(0.2)[0]))
+    assert got == reference.step(DT, (x * reference.softness for x in synthetic(0.2)[0]))
