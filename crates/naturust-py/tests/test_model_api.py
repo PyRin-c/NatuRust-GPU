@@ -222,3 +222,14 @@ def test_drive_generator_may_read_the_model_during_step():
         m.step(DT, natupy.AT_REST)
     got = model.step(DT, (x * model.softness for x in synthetic(0.2)[0]))
     assert got == reference.step(DT, (x * reference.softness for x in synthetic(0.2)[0]))
+
+
+def test_tune_values_may_read_the_model():
+    model = naturust.SwayModel(400, "none", adult=True)
+
+    class Softer(float):
+        def __float__(self):
+            return model.softness + 0.5
+
+    model.tune(softness=Softer(1.0))
+    assert model.softness == 1.5
