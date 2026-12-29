@@ -2,7 +2,7 @@
 //! (docs/SPEC.md 4.6).
 use crate::coefficients::{self, OUTPUTS};
 use crate::dynamics::DOF;
-use crate::math::{dot, lag, saturate};
+use crate::math::{dot, lag, saturate, weighted_sums};
 use crate::GRAVITY;
 
 const ENERGY_LAG: f64 = 0.13;
@@ -36,8 +36,8 @@ fn positive(x: f64) -> f64 {
 
 /// `0.001 * dot(features, weights[output])` added to each output.
 fn add_weighted<const N: usize>(out: &mut [f64; OUTPUTS], weights: &[f64], f: &[f64; N]) {
-    for (o, t) in out.iter_mut().enumerate() {
-        let sum = (0..N).fold(0.0, |sum, j| sum + f[j] * weights[j * OUTPUTS + o]);
+    let sums = weighted_sums::<OUTPUTS>(weights, f);
+    for (t, sum) in out.iter_mut().zip(sums) {
         *t += 0.001 * sum;
     }
 }
