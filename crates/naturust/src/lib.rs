@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod coefficients;
+mod drive;
 mod dynamics;
 mod error;
 mod history;
@@ -10,6 +11,7 @@ mod readout;
 mod readout400;
 mod types;
 
+pub use drive::{arm_swing, drive_from_poses};
 pub use error::Error;
 pub use model::SwayModel;
 pub use types::{
