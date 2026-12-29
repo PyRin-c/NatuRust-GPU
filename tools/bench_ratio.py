@@ -9,6 +9,7 @@ CI ones, which catch only large regressions; with it, the Apple M2 targets. Exit
 """
 import argparse
 import json
+import math
 import statistics
 import sys
 import time
@@ -21,6 +22,7 @@ INPUTS = 160
 RUN_FRAMES = 10_000
 REPEATS = 7
 TARGETS = ("step", "vertex_map_apply", "crowd_1000")
+REFERENCE_PYTHON = (3, 11)
 
 
 class Times(NamedTuple):
@@ -44,25 +46,35 @@ class MissingResult(Exception):
     pass
 
 
+def ratio(x: float) -> str:
+    """Rounded down, so that a ratio short of its limit never prints as the limit."""
+    return f"{math.floor(x * 10) / 10:.1f}x"
+
+
+def duration(x: float, unit: str) -> str:
+    """Rounded up, so that a time over its limit never prints as the limit."""
+    return f"{math.ceil(x * 100) / 100:.2f} {unit}"
+
+
 def judge(t: Times, reference: bool) -> List[Result]:
     p1, p2, p3 = (t.reference_us / x for x in (t.rust_step_us, t.py_step_us, t.py_run_us))
     if reference:
         rows = [
-            ("P1", "Rust step", f"{t.rust_step_us:.2f} us, {p1:.0f}x", "<= 4 us and >= 150x",
+            ("P1", "Rust step", f"{duration(t.rust_step_us, 'us')}, {ratio(p1)}", "<= 4 us and >= 150x",
              t.rust_step_us <= 4.0 and p1 >= 150.0),
-            ("P2", "Python step()", f"{p2:.0f}x", ">= 80x", p2 >= 80.0),
-            ("P3", "Python run() per frame", f"{t.py_run_us:.2f} us", f"<= 1.2 x P1 = {1.2 * t.rust_step_us:.2f} us",
+            ("P2", "Python step()", ratio(p2), ">= 80x", p2 >= 80.0),
+            ("P3", "Python run() per frame", duration(t.py_run_us, "us"), f"<= 1.2 x P1 = {1.2 * t.rust_step_us:.3f} us",
              t.py_run_us <= 1.2 * t.rust_step_us),
-            ("P5", "VertexMap::apply", f"{t.apply_us:.0f} us", "<= 500 us", t.apply_us <= 500.0),
-            ("P6", "crowd, 1,000 people", f"{t.crowd_ms:.2f} ms", "<= 10 ms", t.crowd_ms <= 10.0),
+            ("P5", "VertexMap::apply", duration(t.apply_us, "us"), "<= 500 us", t.apply_us <= 500.0),
+            ("P6", "crowd, 1,000 people", duration(t.crowd_ms, "ms"), "<= 10 ms", t.crowd_ms <= 10.0),
         ]
     else:
         rows = [
-            ("P1", "Rust step", f"{p1:.0f}x", ">= 50x", p1 >= 50.0),
-            ("P2", "Python step()", f"{p2:.0f}x", ">= 25x", p2 >= 25.0),
-            ("P3", "Python run() per frame", f"{p3:.0f}x", ">= 50x", p3 >= 50.0),
-            ("P5", "VertexMap::apply", f"{t.apply_us:.0f} us", "<= 2000 us", t.apply_us <= 2000.0),
-            ("P6", "crowd, 1,000 people", f"{t.crowd_ms:.2f} ms", "<= 50 ms", t.crowd_ms <= 50.0),
+            ("P1", "Rust step", ratio(p1), ">= 50x", p1 >= 50.0),
+            ("P2", "Python step()", ratio(p2), ">= 25x", p2 >= 25.0),
+            ("P3", "Python run() per frame", ratio(p3), ">= 50x", p3 >= 50.0),
+            ("P5", "VertexMap::apply", duration(t.apply_us, "us"), "<= 2000 us", t.apply_us <= 2000.0),
+            ("P6", "crowd, 1,000 people", duration(t.crowd_ms, "ms"), "<= 50 ms", t.crowd_ms <= 50.0),
         ]
     return [Result(*row) for row in rows]
 
@@ -127,6 +139,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--criterion", type=Path, default=ROOT / "target" / "criterion",
                         help="criterion's output directory")
     args = parser.parse_args(argv)
+    if sys.version_info[:2] != REFERENCE_PYTHON:
+        print("SPEC 8.3 compares with the reference on Python %d.%d; this is Python %s"
+              % (*REFERENCE_PYTHON, sys.version.split()[0]), file=sys.stderr)
+        return 1
     try:
         rust_step, apply, crowd = read_criterion(args.criterion)
     except MissingResult as e:
