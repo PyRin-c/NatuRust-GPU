@@ -28,7 +28,7 @@ def both(make):
 
 
 def test_exports_every_name_of_natupy():
-    assert naturust.__all__ == natupy.__all__
+    assert naturust.__all__ == natupy.__all__ + ["VertexMap"]
     assert all(hasattr(naturust, name) for name in natupy.__all__)
 
 

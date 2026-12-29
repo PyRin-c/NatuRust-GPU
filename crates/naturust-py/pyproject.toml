@@ -11,6 +11,9 @@ license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 classifiers = ["Programming Language :: Rust", "Programming Language :: Python :: Implementation :: CPython"]
 
+[project.optional-dependencies]
+numpy = ["numpy>=1.21"]
+
 [tool.maturin]
 python-source = "python"
 module-name = "naturust._naturust"

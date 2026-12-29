@@ -3,8 +3,10 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyFloat;
 
+mod arrays;
 mod drive;
 mod model;
+mod vertex_map;
 
 create_exception!(
     naturust,
@@ -36,6 +38,7 @@ fn repr(x: &Bound<'_, PyAny>) -> PyResult<String> {
 fn _naturust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("NotAdultError", m.py().get_type::<NotAdultError>())?;
     m.add_class::<model::SwayModel>()?;
+    m.add_class::<vertex_map::VertexMap>()?;
     m.add_function(wrap_pyfunction!(drive::arm_swing, m)?)?;
     m.add_function(wrap_pyfunction!(drive::drive_from_poses, m)?)?;
     Ok(())

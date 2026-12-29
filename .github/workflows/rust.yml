@@ -83,6 +83,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: python -m pip install "maturin>=1.9.4,<2"
       - run: maturin build --release --locked -m crates/naturust-py/Cargo.toml -o dist
+      - name: Without NumPy, naturust imports and steps (C6), then the numpy extra and mypy for the rest
+        run: |
+          for py in ${{ matrix.interpreters }}; do
+            "$py" -m pip install pytest dist/naturust-*.whl
+            if "$py" -c "import numpy" 2>/dev/null; then echo "NumPy must not be installed for this test"; exit 1; fi
+            "$py" -m pytest crates/naturust-py/tests/test_without_numpy.py
+            "$py" -m pip install "$(ls dist/naturust-*.whl)[numpy]" mypy
+          done
       - name: One wheel on each Python against natupy (N2, N5), then C1 and C2
         run: |
           for py in ${{ matrix.interpreters }}; do

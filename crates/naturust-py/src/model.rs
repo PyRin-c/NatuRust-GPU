@@ -1,9 +1,10 @@
 use naturust::{Condition, Drive, Options, Point, Points, Side, Volume, VOLUMES_ML};
+use numpy::PyArrayDyn;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyList, PyString, PyTuple};
 
-use crate::{repr, to_f64, to_py_err, NotAdultError};
+use crate::{arrays, repr, to_f64, to_py_err, NotAdultError};
 
 const CONDITION_NAMES: [&str; 4] = ["none", "bra", "sports", "bikini"];
 const KNOBS: [(&str, f64, f64); 2] = [("softness", 1.0, 2.0), ("damping", 0.25, 1.0)];
@@ -206,6 +207,8 @@ impl SwayModel {
         drive: &Bound<'py, PyAny>,
         arm: Given<'py>,
     ) -> PyResult<Bound<'py, PyDict>> {
+        // Fails now if another thread is in run(): the drive iterable can let that run finish.
+        drop(slf.try_borrow()?);
         let (d, count) = parse_drive(drive)?;
         let p = match &arm {
             Given::Value(a) => to_f64(a)?,
@@ -236,6 +239,51 @@ impl SwayModel {
             .step(dt_value, &drive, p)
             .map_err(to_py_err)?;
         points_dict(py, &moved)
+    }
+
+    /// step() once per row of drives (shape (N, 9)) with the same dt, as one (N, 19, 3) array.
+    ///
+    /// arms has shape (N,) and defaults to 0. Continues from the previous call. On a ValueError the
+    /// state does not change. The GIL is released during the computation; using this model from
+    /// another thread meanwhile raises RuntimeError. Needs NumPy.
+    #[pyo3(signature = (dt, drives, arms = None))]
+    fn run<'py>(
+        slf: &Bound<'py, Self>,
+        dt: &Bound<'py, PyAny>,
+        drives: &Bound<'py, PyAny>,
+        arms: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyArrayDyn<f64>>> {
+        let py = slf.py();
+        // Fails now if another thread is in run(): conversion below can let that run finish.
+        drop(slf.try_borrow()?);
+        let dt = to_f64(dt).map_err(|e| arrays::overflow_as_value_error(py, e))?;
+        let drives: Vec<Drive> = arrays::rows::<9>(drives, "drives")?
+            .into_iter()
+            .map(|d| Drive {
+                specific_force: [d[0], d[1], d[2]],
+                angular_velocity: [d[3], d[4], d[5]],
+                angular_acceleration: [d[6], d[7], d[8]],
+            })
+            .collect();
+        let arms = match arms {
+            Some(a) => arrays::vector(a, "arms", drives.len())?,
+            None => vec![0.0; drives.len()],
+        };
+        let mut out = vec![Points::default(); drives.len()];
+        {
+            let mut model = slf.try_borrow_mut()?;
+            let inner = &mut model.inner;
+            py.detach(|| inner.run(dt, &drives, &arms, &mut out))
+                .map_err(to_py_err)?;
+        }
+        let frames = out.len();
+        let values = out
+            .into_iter()
+            .map(|p| *p.as_array())
+            .collect::<Vec<_>>()
+            .into_flattened()
+            .into_flattened();
+        arrays::new_array(py, values, [frames, 19, 3])
     }
 
     /// Add a displacement returned by step() to the standing shape.
