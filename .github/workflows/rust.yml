@@ -47,6 +47,13 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets
       - run: cargo test --locked --workspace
+      - name: crowd runs with --adult and exits 2 without it
+        shell: bash
+        run: |
+          cargo run --locked -p naturust --example crowd -- --adult --people 1 --frames 2
+          status=0
+          cargo run --locked -p naturust --example crowd -- --people 1 --frames 2 || status=$?
+          test "$status" -eq 2
       - run: cargo doc --locked --workspace --no-deps
 
   msrv:
