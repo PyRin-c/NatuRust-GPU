@@ -162,6 +162,7 @@ def test_first_frame_is_left_out_of_the_time_statistics(tmp_path, monkeypatch, c
 
 @pytest.mark.parametrize("args", [
     ["--people", "8", "--frames", "10"],
+    ["--adu", "--people", "8", "--frames", "10"],
     ["--adult", "--people", "0"],
     ["--adult", "--people", "-3"],
     ["--adult", "--people", "2.5"],
