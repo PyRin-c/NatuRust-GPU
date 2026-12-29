@@ -1,0 +1,4 @@
+natupy: median 289.761 ms, p95 324.408 ms, 3.5 frames/s, about 11 people fit in 16.7 ms
+naturust: median 5.917 ms, p95 13.968 ms, 169.0 frames/s, about 563 people fit in 16.7 ms
+Rust is 49.0x faster per frame (median)
+wrote /Users/takurot/src/NatuRust/.audit/t14/crowd.html
