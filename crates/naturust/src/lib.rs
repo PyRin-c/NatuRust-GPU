@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod coefficients;
 mod error;
 mod types;
 
