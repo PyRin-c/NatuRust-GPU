@@ -77,6 +77,25 @@ class PackTest(unittest.TestCase):
                     pc.pack(data)
                 path.write_text(text)
 
+    def test_keeps_the_sign_of_integer_zero(self):
+        data = self.copy_data()
+        path = data / "100_none.json"
+        path.write_text(path.read_text().replace('"center":[0.0898787067631715,', '"center":[-0,', 1))
+        self.assertEqual(pc.pack(data)[12:20], struct.pack("<d", -0.0))
+
+    def test_rejects_extra_point(self):
+        data = self.copy_data()
+        self.edit(data, "200_none.json", lambda c: c["readout"]["points"].update(B4=c["readout"]["points"]["B3"]))
+        with self.assertRaisesRegex(ValueError, r"200_none\.json.*readout\.points"):
+            pc.pack(data)
+
+    def test_rejects_non_finite_in_a_field_that_is_not_stored(self):
+        data = self.copy_data()
+        path = data / "400_bra.json"
+        path.write_text(path.read_text().replace('"kind":1', '"kind":1e400', 1))
+        with self.assertRaisesRegex(ValueError, r"400_bra\.json.*readout400\.kind"):
+            pc.pack(data)
+
     def test_rejects_non_number(self):
         data = self.copy_data()
         self.edit(data, "100_bra.json", lambda c: c["history"].update(cap_mm=True))
