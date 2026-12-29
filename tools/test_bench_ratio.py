@@ -82,7 +82,8 @@ class CriterionTest(unittest.TestCase):
 
     def run_main(self, *args, python=(660.0, 6.0, 3.0)):
         out = io.StringIO()
-        with mock.patch.object(br, "measure_python", return_value=python), contextlib.redirect_stdout(out):
+        with mock.patch.object(br, "measure_python", return_value=python), \
+                mock.patch.object(br, "REFERENCE_PYTHON", sys.version_info[:2]), contextlib.redirect_stdout(out):
             code = br.main(["--criterion", str(self.root), *args])
         return code, out.getvalue()
 
@@ -98,6 +99,21 @@ class CriterionTest(unittest.TestCase):
         code, out = self.run_main()
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL", out)
+
+    def test_main_refuses_a_python_other_than_the_reference_one(self):
+        self.write_all()
+        err = io.StringIO()
+        with mock.patch.object(br, "measure_python") as measure, mock.patch.object(br, "REFERENCE_PYTHON", (2, 7)), \
+                contextlib.redirect_stderr(err):
+            code = br.main(["--criterion", str(self.root)])
+        self.assertEqual(code, 1)
+        measure.assert_not_called()
+        self.assertIn("Python 2.7", err.getvalue())
+
+    def test_a_failed_ratio_never_prints_as_the_limit(self):
+        result = br.judge(FAST._replace(rust_step_us=660.0 / 49.96), reference=False)[0]
+        self.assertFalse(result.ok)
+        self.assertLess(float(result.value.rstrip("x")), 50.0)
 
     def test_main_exits_1_without_criterion_results(self):
         err = io.StringIO()
