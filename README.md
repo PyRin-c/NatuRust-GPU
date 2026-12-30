@@ -172,9 +172,12 @@ This is a request from the authors and not an extra condition on the license.
 The Python reference, NatuPy, stays in `src/natupy/` as the standard of comparison.
 
 ```bash
-pip install . pytest
-pytest tests
-cargo test --workspace
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install . './crates/naturust-py[numpy]' pytest mypy
+python -m pytest tests
+python -m pytest crates/naturust-py/tests
+cargo test --locked --workspace
 python tools/with_naturust.py validation/validate.py --check
 ```
 
