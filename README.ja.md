@@ -10,7 +10,7 @@
 
 胸郭の動きを入れると、胸の表面19点のずれが返ります。FEM（有限要素解析）では数分かかる計算を、1コマ約1ミリ秒で行います。大人の体だけを対象にしています。
 
-[English](README.md) · **[詳しい使い方](docs/USAGE.ja.md)** · [式の説明（英語）](docs/MODEL.md) · **[論文（PDF）](paper/NatuPy_paper_ja.pdf)**（[英語版](paper/NatuPy_paper_en.pdf)）
+[English](README.md) · **[詳しい使い方](docs/USAGE.ja.md)** · [式の説明（英語）](docs/MODEL.md) · **[Rust版](docs/RUST.ja.md)** · **[論文（PDF）](paper/NatuPy_paper_ja.pdf)**（[英語版](paper/NatuPy_paper_en.pdf)）
 
 - Python 3.9以上の標準機能だけで動く。画面は不要
 - 片側100 mLから**最大984.55 mL**までの9サイズ × 4条件（`none` なし、`bra` ブラ、`sports` スポブラ、`bikini` ビキニ）
@@ -111,34 +111,41 @@ SwayModel(400, "bra", adult=True, softness=1.5, damping=0.5)
 - コマ数で結果が変わります。167 fpsの入力と比べ、走りの先端の幅は60 fpsで1〜4%、30 fpsで4〜12%小さく出ました。60 fps以上で使ってください
 - FEMは、大人の体型1つ、材料の値1組、粗いメッシュで計算しています。実際の体には個人差があります
 
-## Rust版（計画中）
+## Rust版（NatuRust）
 
-このフォーク（NatuRust）では、NatuPyをRustに移植する計画です。**まだ使えません。** ここまでの説明は、すべてPython版のものです。
-Python版は、比較の基準としてリポジトリに残します。
+このフォーク（NatuRust）は、同じモデルをRustで計算します。Rust、Python（パッケージ `naturust`）、コマンドのどれからでも使えます。
+**[使い方](docs/RUST.ja.md)**
 
-**目指すもの**
+- **同じ結果を、速く。** 式と係数は変えていません。結果はPython版と1e-9 mm以内で一致するので、**FEMと比べた精度は変わりません。**
+  [FEMとどれくらい合うか](#femとどれくらい合うか)と[限界](#限界)は、そのまま当てはまります
+- **Pythonでそのまま入れ替えられる。** `import naturust as natupy` とすれば、上のコードが動きます。`run()` は、NumPyの配列から多くのコマをまとめて計算します
+- **メッシュの頂点。** `VertexMap` は、`examples/character.py` と同じ方法で、19点のずれを好きな数の頂点に配分します。表面はなめらかになりますが、精度は上がらず、19点の間の細かな動きも増えません
+- **群衆。** 多くの人を同時に計算するデモが2つあります。`tools/crowd_demo.py` はPythonとRustを並べて再生し、`crowd.rs` は60 fpsの1コマに何人収まるかを探します
 
-- **同じ結果を、ずっと速く。** 式と係数は変えません。Python版との差を1e-9 mm未満にするのが目標です
-- **多人数と大量の処理。** 1〜2人を60 fpsで動かすだけなら、Python版で足ります。大人数の同時表示、多くの動きの一括処理、パラメータ探しのための移植です
-- **RustからもPythonからも使える。** Rustのライブラリ、コマンド、Pythonパッケージ `naturust` を用意します。`naturust` は `natupy` と同じ使い方で、多くのコマを一度に計算する `run()` が加わります
-- **メッシュの頂点への配分。** `examples/character.py` と同じ方法で、19点のずれを好きな数の頂点に配分します
+```bash
+git clone https://github.com/takurot/NatuRust
+cd NatuRust
+python3 -m venv .venv
+. .venv/bin/activate
+pip install "./crates/naturust-py[numpy]"
+```
 
-初期の試作では、1ステップの計算時間は次のとおりでした（400 mL、`none`、60 fps、Apple M2）。
+Rust 1.85以上が必要です。**crates.ioにもPyPIにも公開していません。** このリポジトリから入れてください。
 
-| | 1ステップの時間 |
-|---|---|
-| NatuPy、Python 3.14 | 622 µs |
-| Rustの試作をRustから呼ぶ | 2.84 µs（約220倍の速さ） |
+Apple M2（8コア）、macOS 27.2、rustc 1.92.0、Python 3.11.2、releaseビルドで、ほかのプログラムも動いている状態で測りました。
+[測定条件と測り方](docs/RUST.ja.md#7-速さ)
 
-別の試作では、1コマ分を10,000頂点に配分するのに約0.26ミリ秒かかりました。
+| | NatuPy | NatuRust |
+|---|---|---|
+| 1ステップ、400 mL `none`、60 Hz | 663 µs | Rustから2.95 µs（225倍）、Pythonの `step()` で5.33 µs |
+| 群衆の1人（2モデル）、1コマあたり | 1.36 ms | 6.19 µs（約220倍） |
+| 60 fpsの1コマ（16.7 ms）に収まる人数 | 約12人 | 1スレッドで約2,560人、8スレッドで10,000〜11,000人 |
+| 1コマ分を10,000頂点に配分（回転あり） | | 108 µs |
 
-**目指さないもの**
+Rust版も試験版で、比べた相手はFEMだけで人で測った値ではなく、大人の体だけが対象です。すべての入口で同じ確認が必要です（`adult=True`、Rustでは `true`、`--adult`）。
+CIはLinuxとWindowsで試験します。macOSは当面CIに入っておらず（Issue #34）、Apple M2の実機で手で確かめました。
 
-- **精度の向上。** FEMとの差はPython版と同じです。頂点への配分で表面は滑らかになりますが、19点の間の細かな動きは増えません
-- サイズ、条件、物理の追加と、モデル自体の点の追加。どれも新しいFEMのデータが必要です
-- GPU版、WebAssembly、UnityやUnrealなどのエンジン向けのC言語の接続部
-
-Rust版も大人の体だけを対象とし、同じ確認の指定を必須にします。
+含まないもの：サイズ、条件、物理の追加と、モデルの点の追加（どれも新しいFEMのデータが必要です）、GPU版、WebAssembly、UnityやUnrealなどのエンジン向けのC言語の接続部。
 
 ## 論文
 
