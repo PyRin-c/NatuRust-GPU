@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/naturust", "crates/naturust-cli", "crates/naturust-py", "crates/naturust-bench"]
+members = ["crates/naturust", "crates/naturust-gpu", "crates/naturust-cli", "crates/naturust-py", "crates/naturust-bench"]
+exclude = ["crates/naturust-cuda-oxide"]
 
 [workspace.package]
 version = "0.1.0"

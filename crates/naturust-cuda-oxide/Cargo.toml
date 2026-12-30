@@ -1,0 +1,21 @@
+[package]
+name = "naturust-cuda-oxide"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Pure-Rust SIMT GPU backend for NatuRust powered by NVIDIA/cuda-rust (cuda-oxide)"
+
+[dependencies]
+naturust = { path = "../naturust" }
+# Reuse the verified #[repr(C)] layouts, coefficient packer, and pure-Rust kernel_core
+# without enabling the C/PTX or Vulkan host backends.
+naturust-gpu = { path = "../naturust-gpu", default-features = false }
+
+# Official NVIDIA/cuda-rust crates (https://github.com/NVIDIA/cuda-rust).
+# If you cloned NVIDIA/cuda-rust locally (e.g. vendor/cuda-rust), you may swap `git = ...`
+# for `path = "../../../cuda-rust/..."`.
+cuda-core = { git = "https://github.com/NVIDIA/cuda-rust", package = "cuda-core" }
+cuda-device = { git = "https://github.com/NVIDIA/cuda-rust", package = "cuda-device" }
+
+[lints.rust]
+unexpected_cfgs = { level = "allow", check-names = true }

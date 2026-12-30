@@ -77,6 +77,11 @@ impl VertexMap {
         self.len() == 0
     }
 
+    /// The body height scale (`options.size`) this map was built with.
+    pub fn size(&self) -> f64 {
+        self.size
+    }
+
     /// The nonzero weights of one vertex, in [`Point`] order.
     ///
     /// # Panics

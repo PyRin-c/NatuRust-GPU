@@ -1,0 +1,21 @@
+[package]
+name = "naturust-gpu"
+description = "GPU-accelerated batch physics for NatuRust (CUDA 12.8+ PTX and Native Vulkan 1.4 Compute f64)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["cuda", "vulkan"]
+# Native CUDA Driver API + nvcc AOT f64 PTX backend.
+cuda = []
+# Native Vulkan 1.4 Compute + glslc SPIR-V f64 backend.
+vulkan = []
+
+[dependencies]
+naturust = { path = "../naturust" }
+
+[[example]]
+name = "gpu_crowd"

@@ -1,0 +1,772 @@
+#version 460
+#extension GL_ARB_gpu_shader_fp64 : require
+
+layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
+
+const int DOF = 5;
+const int STRAPS = 12;
+const int POINTS = 19;
+const int OUTPUTS = 57;
+const int MAX_READOUT_FEATURES = 31;
+const int HISTORY_BASE_FEATURES = 49;
+const int HISTORY_TOTAL_FEATURES = 196;
+const int R400_MEMORY_FEATURES = 26;
+const int R400_STATE_FEATURES = 28;
+
+const uint FLAG_IS_743_54 = 1u << 0u;
+const uint FLAG_HAS_READOUT400 = 1u << 1u;
+
+const double GRAVITY = 9.80665LF;
+const double MAX_STEP = 0.002LF;
+const double FORCE_LAG = 0.015LF;
+const double ENERGY_LAG = 0.13LF;
+const double HIST_CASCADE = 0.030LF;
+
+// Cody-Waite constants for full 53-bit f64 exp / expm1.
+const double INV_LN2 = 1.44269504088896340736LF;
+const double LN2_HI = 0.69314718036912381649017333984375LF;
+const double LN2_LO = 1.90821492927058770002e-10LF;
+
+struct GpuCaseCoeffs {
+    uint flags;
+    uint readout_features;
+
+    double center[3];
+    double corner;
+    double stop_radius;
+    double stop_stiffness;
+
+    double force[15];
+    double spin[15];
+    double spin_squared[30];
+    double arm[5];
+    double stiffness[25];
+    double damping[25];
+    double strap_dir[60];
+    double strap_slack[12];
+    double strap_damping[12];
+
+    double bend_limit;
+    double readout_limit[19];
+    double readout_weights[1767]; // 31 * 57
+
+    double history_cap_mm;
+    double history_weights[11172]; // 196 * 57
+};
+
+struct GpuReadout400Coeffs {
+    double tau[3];
+    double level;
+    double arm_weight;
+    double vertical_level;
+    double vertical_soften;
+    double vertical[19];
+    double memory_weights[1482]; // 26 * 57
+    double state_weights[1596];  // 28 * 57
+};
+
+struct GpuModelState {
+    uint case_id;
+    uint side;
+    uint has_last;
+    uint has_history;
+    uint has_r400;
+    uint _pad;
+
+    double softness;
+    double damping;
+
+    double z[5];
+    double v[5];
+    double force[3];
+    double last_d[9];
+    double last_p;
+
+    double hist_last[49];
+    double hist_single[147];
+    double hist_triple[147];
+
+    double r400_last_x[7];
+    double r400_last_energy;
+    double r400_energy;
+    double r400_lags[21];
+};
+
+struct GpuStepInput {
+    double d[9];
+    double arm;
+};
+
+struct GpuStepOutput {
+    double points[57];
+};
+
+layout(push_constant) uniform PushConstants {
+    double dt;
+    double tune_softness;
+    double tune_damping;
+    uint model_count;
+    uint mode;       // 0 = step, 1 = reset_all, 2 = tune
+    uint tune_index;
+    uint tune_flags; // bit 0 = set softness, bit 1 = set damping
+} pc;
+
+layout(std430, set = 0, binding = 0) readonly buffer CasesBuf {
+    GpuCaseCoeffs cases[];
+};
+
+layout(std430, set = 0, binding = 1) readonly buffer R400Buf {
+    GpuReadout400Coeffs r400;
+};
+
+layout(std430, set = 0, binding = 2) buffer StatesBuf {
+    GpuModelState states[];
+};
+
+layout(std430, set = 0, binding = 3) readonly buffer InputsBuf {
+    GpuStepInput inputs[];
+};
+
+layout(std430, set = 0, binding = 4) writeonly buffer OutputsBuf {
+    GpuStepOutput outputs[];
+};
+
+double poly_expm1(double r) {
+    double p = 1.0LF / 6227020800.0LF;
+    p = p * r + 1.0LF / 479001600.0LF;
+    p = p * r + 1.0LF / 39916800.0LF;
+    p = p * r + 1.0LF / 3628800.0LF;
+    p = p * r + 1.0LF / 362880.0LF;
+    p = p * r + 1.0LF / 40320.0LF;
+    p = p * r + 1.0LF / 5040.0LF;
+    p = p * r + 1.0LF / 720.0LF;
+    p = p * r + 1.0LF / 120.0LF;
+    p = p * r + 1.0LF / 24.0LF;
+    p = p * r + 1.0LF / 6.0LF;
+    p = p * r + 0.5LF;
+    p = p * r + 1.0LF;
+    return p * r;
+}
+
+double exp_f64(double x) {
+    if (x <= -745.0LF) {
+        return 0.0LF;
+    }
+    double k = floor(x * INV_LN2 + 0.5LF);
+    double r = (x - k * LN2_HI) - k * LN2_LO;
+    return ldexp(1.0LF + poly_expm1(r), int(k));
+}
+
+double expm1_f64(double x) {
+    if (abs(x) <= 0.35LF) {
+        return poly_expm1(x);
+    }
+    return exp_f64(x) - 1.0LF;
+}
+
+void cross3(double a[3], double b[3], out double o[3]) {
+    o[0] = a[1] * b[2] - a[2] * b[1];
+    o[1] = a[2] * b[0] - a[0] * b[2];
+    o[2] = a[0] * b[1] - a[1] * b[0];
+}
+
+double saturate_f64(double x) {
+    return x / sqrt(1.0LF + x * x);
+}
+
+double bend_f64(double t, double limit) {
+    double r = t / limit;
+    return t / sqrt(1.0LF + r * r);
+}
+
+double hinge_f64(double x, double w) {
+    return 0.5LF * (x + sqrt(x * x + w * w));
+}
+
+double hinge_slope_f64(double x, double w) {
+    return 0.5LF * (1.0LF + x / sqrt(x * x + w * w));
+}
+
+double positive_f64(double x) {
+    return (x > 0.0LF) ? x : 0.0LF;
+}
+
+double lag_scalar(double y, double u0, double u1, double dt, double tau) {
+    double q = dt / tau;
+    double e = exp_f64(-q);
+    double m = -expm1_f64(-q) / q;
+    return e * y + (m - e) * u0 + (1.0LF - m) * u1;
+}
+
+void force_at_rest(uint cid, double d[9], out double out_f[3]) {
+    double r[3];
+    r[0] = cases[cid].center[0];
+    r[1] = cases[cid].center[1];
+    r[2] = cases[cid].center[2];
+    double w[3];
+    w[0] = d[3]; w[1] = d[4]; w[2] = d[5];
+    double a[3];
+    a[0] = d[6]; a[1] = d[7]; a[2] = d[8];
+    double euler[3], wr[3], cent[3];
+    cross3(a, r, euler);
+    cross3(w, r, wr);
+    cross3(w, wr, cent);
+    out_f[0] = d[0] - euler[0] - cent[0];
+    out_f[1] = d[1] - euler[1] - cent[1] + GRAVITY;
+    out_f[2] = d[2] - euler[2] - cent[2];
+}
+
+void solve_5x5(inout double m[5][5], inout double y[5], out double x[5]) {
+    for (int k = 0; k < DOF; ++k) {
+        for (int j = k + 1; j < DOF; ++j) {
+            double q = m[j][k] / m[k][k];
+            for (int i = k; i < DOF; ++i) {
+                m[j][i] -= q * m[k][i];
+            }
+            y[j] -= q * y[k];
+        }
+    }
+    for (int k = DOF - 1; k >= 0; --k) {
+        double s = 0.0LF;
+        for (int j = k + 1; j < DOF; ++j) {
+            s += m[k][j] * x[j];
+        }
+        x[k] = (y[k] - s) / m[k][k];
+    }
+}
+
+void dynamics_substep(
+    uint cid,
+    inout double z[5],
+    inout double v[5],
+    double softness,
+    double damping,
+    double h,
+    double drive[9],
+    double arm
+) {
+    double f[3]; f[0] = drive[0]; f[1] = drive[1]; f[2] = drive[2];
+    double w[3]; w[0] = drive[3]; w[1] = drive[4]; w[2] = drive[5];
+    double a[3]; a[0] = drive[6]; a[1] = drive[7]; a[2] = drive[8];
+
+    double r[3], rv[3];
+    for (int i = 0; i < 3; ++i) {
+        double sr = 0.0LF;
+        double srv = 0.0LF;
+        for (int k = 0; k < DOF; ++k) {
+            double fk = cases[cid].force[k * 3 + i];
+            sr += fk * z[k];
+            srv += fk * v[k];
+        }
+        r[i] = cases[cid].center[i] + sr;
+        rv[i] = srv;
+    }
+
+    double euler[3], wr[3], cent[3], cor[3];
+    cross3(a, r, euler);
+    cross3(w, r, wr);
+    cross3(w, wr, cent);
+    cross3(w, rv, cor);
+
+    double u[3];
+    u[0] = f[0] - euler[0] - cent[0] - 2.0LF * cor[0];
+    u[1] = f[1] - euler[1] - cent[1] - 2.0LF * cor[1] + GRAVITY;
+    u[2] = f[2] - euler[2] - cent[2] - 2.0LF * cor[2];
+
+    double ww[6];
+    ww[0] = w[0] * w[0];
+    ww[1] = w[1] * w[1];
+    ww[2] = w[2] * w[2];
+    ww[3] = w[0] * w[1];
+    ww[4] = w[1] * w[2];
+    ww[5] = w[0] * w[2];
+
+    double k_soft = 1.0LF / sqrt(softness);
+    double g[5];
+    double m[5][5];
+    for (int k = 0; k < DOF; ++k) {
+        double ss = 0.0LF;
+        for (int j = 0; j < 6; ++j) {
+            ss += cases[cid].spin_squared[k * 6 + j] * ww[j];
+        }
+        double fu = 0.0LF;
+        for (int i = 0; i < 3; ++i) {
+            fu += cases[cid].force[k * 3 + i] * u[i] + cases[cid].spin[k * 3 + i] * a[i];
+        }
+        double kz = 0.0LF;
+        for (int j = 0; j < DOF; ++j) {
+            kz += (cases[cid].stiffness[k * DOF + j] / softness) * z[j];
+            double diag = (k == j) ? 1.0LF : 0.0LF;
+            m[k][j] = diag + h * (cases[cid].damping[k * DOF + j] * damping);
+        }
+        g[k] = cases[cid].arm[k] * arm + ss + fu - kz;
+    }
+
+    double corner = cases[cid].corner;
+    for (int s = 0; s < STRAPS; ++s) {
+        double d_strap[5];
+        double dot_dz = 0.0LF;
+        for (int k = 0; k < DOF; ++k) {
+            double dk = cases[cid].strap_dir[s * DOF + k] * k_soft;
+            d_strap[k] = dk;
+            dot_dz += dk * z[k];
+        }
+        double slack = cases[cid].strap_slack[s];
+        double preload = hinge_f64(-slack, corner);
+        double stretch = dot_dz - slack;
+        double tension = hinge_f64(stretch, corner) - preload;
+        double hd = h * (cases[cid].strap_damping[s] * damping) * hinge_slope_f64(stretch, corner);
+        for (int k = 0; k < DOF; ++k) {
+            g[k] -= d_strap[k] * tension;
+            for (int j = 0; j < DOF; ++j) {
+                m[k][j] += hd * d_strap[k] * d_strap[j];
+            }
+        }
+    }
+
+    double z2 = 0.0LF;
+    for (int k = 0; k < DOF; ++k) {
+        z2 += z[k] * z[k];
+    }
+    double sz = sqrt(z2);
+    double stop_r = cases[cid].stop_radius;
+    if (sz > stop_r) {
+        double stop_k = cases[cid].stop_stiffness;
+        for (int k = 0; k < DOF; ++k) {
+            g[k] -= stop_k * (sz - stop_r) / sz * z[k];
+        }
+    }
+
+    double rhs[5], new_v[5];
+    for (int k = 0; k < DOF; ++k) {
+        rhs[k] = v[k] + h * g[k];
+    }
+    solve_5x5(m, rhs, new_v);
+    for (int k = 0; k < DOF; ++k) {
+        v[k] = new_v[k];
+        z[k] = z[k] + h * new_v[k];
+    }
+}
+
+void history_features(double d[9], double p, out double hf[49]) {
+    double a = saturate_f64(d[0] / 5.0LF);
+    double b = saturate_f64((d[1] + GRAVITY) / 5.0LF);
+    double c = saturate_f64(d[2] / 5.0LF);
+    double u = saturate_f64(d[3] / 2.5LF);
+    double v = saturate_f64(d[4] / 2.5LF);
+    double w = saturate_f64(d[5] / 2.5LF);
+    double x = saturate_f64(d[6] / 25.0LF);
+    double y = saturate_f64(d[7] / 25.0LF);
+    double z = saturate_f64(d[8] / 25.0LF);
+
+    hf[0] = a;
+    hf[1] = b;
+    hf[2] = c;
+    hf[3] = p;
+    hf[4] = p * abs(p);
+    hf[5] = p * p;
+    hf[6] = b * abs(b);
+    hf[7] = a * a;
+    hf[8] = c * c;
+    hf[9] = b * p;
+    hf[10] = u;
+    hf[11] = v;
+    hf[12] = w;
+    hf[13] = x;
+    hf[14] = y;
+    hf[15] = z;
+    hf[16] = v * v;
+    hf[17] = v * w;
+    hf[18] = u * v;
+    hf[19] = u * u;
+    hf[20] = w * w;
+    hf[21] = y * y;
+    hf[22] = y * v;
+    hf[23] = v * p;
+    hf[24] = y * p;
+    hf[25] = u * p;
+    hf[26] = w * p;
+    hf[27] = v * a;
+    hf[28] = v * b;
+    hf[29] = v * c;
+    hf[30] = y * a;
+    hf[31] = y * b;
+    hf[32] = y * c;
+    hf[33] = abs(v) * v;
+    hf[34] = abs(y) * y;
+    hf[35] = y * z;
+    hf[36] = v * z;
+    hf[37] = y * w;
+    hf[38] = x * v;
+    hf[39] = v * v * v;
+    hf[40] = v * v * y;
+    hf[41] = y * y * v;
+    hf[42] = b * b;
+    hf[43] = b * c;
+    hf[44] = a * c;
+    hf[45] = a * b;
+    hf[46] = p * a;
+    hf[47] = p * c;
+    hf[48] = p * y * y;
+}
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+
+    // Mode 2: tune one model
+    if (pc.mode == 2u) {
+        if (idx == 0u) {
+            if ((pc.tune_flags & 1u) != 0u) {
+                states[pc.tune_index].softness = pc.tune_softness;
+            }
+            if ((pc.tune_flags & 2u) != 0u) {
+                states[pc.tune_index].damping = pc.tune_damping;
+            }
+        }
+        return;
+    }
+
+    if (idx >= pc.model_count) {
+        return;
+    }
+
+    // Mode 1: reset all models
+    if (pc.mode == 1u) {
+        states[idx].has_last = 0u;
+        states[idx].has_history = 0u;
+        states[idx].has_r400 = 0u;
+        for (int k = 0; k < DOF; ++k) {
+            states[idx].z[k] = 0.0LF;
+            states[idx].v[k] = 0.0LF;
+        }
+        for (int i = 0; i < 3; ++i) states[idx].force[i] = 0.0LF;
+        for (int i = 0; i < 9; ++i) states[idx].last_d[i] = 0.0LF;
+        states[idx].last_p = 0.0LF;
+        for (int i = 0; i < 49; ++i) states[idx].hist_last[i] = 0.0LF;
+        for (int i = 0; i < 147; ++i) {
+            states[idx].hist_single[i] = 0.0LF;
+            states[idx].hist_triple[i] = 0.0LF;
+        }
+        for (int i = 0; i < 7; ++i) states[idx].r400_last_x[i] = 0.0LF;
+        states[idx].r400_last_energy = 0.0LF;
+        states[idx].r400_energy = 0.0LF;
+        for (int i = 0; i < 21; ++i) states[idx].r400_lags[i] = 0.0LF;
+        return;
+    }
+
+    // Mode 0: step model
+    uint cid = states[idx].case_id;
+    uint flags = cases[cid].flags;
+    double dt = pc.dt;
+
+    double d[9];
+    for (int k = 0; k < 9; ++k) {
+        d[k] = inputs[idx].d[k];
+    }
+    double p = inputs[idx].arm;
+    bool is_right = (states[idx].side != 0u);
+    if (is_right) {
+        d[0] = -d[0];
+        d[4] = -d[4];
+        d[5] = -d[5];
+        d[7] = -d[7];
+        d[8] = -d[8];
+        p = -p;
+    }
+
+    double z[5], v[5];
+    for (int k = 0; k < DOF; ++k) {
+        z[k] = states[idx].z[k];
+        v[k] = states[idx].v[k];
+    }
+    double force_st[3];
+    for (int i = 0; i < 3; ++i) {
+        force_st[i] = states[idx].force[i];
+    }
+
+    if (states[idx].has_last != 0u) {
+        double d0[9];
+        for (int k = 0; k < 9; ++k) {
+            d0[k] = states[idx].last_d[k];
+        }
+        double p0 = states[idx].last_p;
+        double n_f = ceil(dt / MAX_STEP - 1e-9LF);
+        int n = (n_f < 1.0LF) ? 1 : int(n_f);
+        double h = dt / double(n);
+        double softness = states[idx].softness;
+        double damping = states[idx].damping;
+        for (int i = 0; i < n; ++i) {
+            double q = (double(i) + 0.5LF) / double(n);
+            double drive[9];
+            for (int k = 0; k < 9; ++k) {
+                drive[k] = d0[k] + (d[k] - d0[k]) * q;
+            }
+            dynamics_substep(cid, z, v, softness, damping, h, drive, p0 + (p - p0) * q);
+        }
+        for (int k = 0; k < DOF; ++k) {
+            states[idx].z[k] = z[k];
+            states[idx].v[k] = v[k];
+        }
+        if ((flags & FLAG_IS_743_54) == 0u) {
+            double f0[3], f1[3];
+            force_at_rest(cid, d0, f0);
+            force_at_rest(cid, d, f1);
+            for (int i = 0; i < 3; ++i) {
+                force_st[i] = lag_scalar(force_st[i], f0[i], f1[i], dt, FORCE_LAG);
+                states[idx].force[i] = force_st[i];
+            }
+        }
+    }
+    for (int k = 0; k < 9; ++k) {
+        states[idx].last_d[k] = d[k];
+    }
+    states[idx].last_p = p;
+    states[idx].has_last = 1u;
+
+    // 1. Base readout
+    double rf[MAX_READOUT_FEATURES];
+    for (int k = 0; k < DOF; ++k) {
+        rf[k] = z[k];
+    }
+    rf[DOF] = p;
+    double bent[5];
+    double bend_limit = cases[cid].bend_limit;
+    for (int k = 0; k < DOF; ++k) {
+        bent[k] = bend_f64(z[k], bend_limit);
+    }
+    int n_pos = DOF + 1;
+    for (int i = 0; i < DOF; ++i) {
+        for (int j = i; j < DOF; ++j) {
+            rf[n_pos] = bent[i] * bent[j];
+            n_pos += 1;
+        }
+    }
+    int n_feat = int(cases[cid].readout_features);
+    if (n_feat == MAX_READOUT_FEATURES) {
+        rf[n_pos] = p * abs(p); n_pos += 1;
+        rf[n_pos] = p * p;      n_pos += 1;
+        for (int k = 0; k < DOF; ++k) {
+            rf[n_pos] = bend_f64(v[k], 0.9LF);
+            n_pos += 1;
+        }
+        for (int i = 0; i < 3; ++i) {
+            rf[n_pos] = bend_f64(force_st[i], 23.0LF);
+            n_pos += 1;
+        }
+    }
+
+    double xyz[OUTPUTS];
+    for (int o = 0; o < OUTPUTS; ++o) {
+        double acc = 0.0LF;
+        for (int f_idx = 0; f_idx < n_feat; ++f_idx) {
+            acc += rf[f_idx] * cases[cid].readout_weights[f_idx * OUTPUTS + o];
+        }
+        xyz[o] = acc;
+    }
+    for (int pt = 0; pt < POINTS; ++pt) {
+        int o0 = 3 * pt;
+        double dx = xyz[o0];
+        double dy = xyz[o0 + 1];
+        double dz = xyz[o0 + 2];
+        double sz = sqrt(dx * dx + dy * dy + dz * dz);
+        double cap = cases[cid].readout_limit[pt];
+        if (sz > cap) {
+            double sc = cap + 0.5LF * cap * (1.0LF - exp_f64(-(sz - cap) / (0.5LF * cap)));
+            xyz[o0] = dx * sc / sz;
+            xyz[o0 + 1] = dy * sc / sz;
+            xyz[o0 + 2] = dz * sc / sz;
+        }
+    }
+
+    // 2. Optional Readout400 (only 400 mL + Bra)
+    if ((flags & FLAG_HAS_READOUT400) != 0u) {
+        double base_y[POINTS];
+        for (int i = 0; i < POINTS; ++i) {
+            base_y[i] = xyz[3 * i + 1];
+        }
+        double x[7];
+        x[0] = p;
+        x[1] = d[0];
+        x[2] = d[1] + GRAVITY;
+        x[3] = d[2];
+        x[4] = d[6] * 0.1LF;
+        x[5] = d[7] * 0.1LF;
+        x[6] = d[8] * 0.1LF;
+
+        double energy = 0.0LF;
+        for (int i = 1; i < 7; ++i) {
+            energy += x[i] * x[i];
+        }
+        energy += r400.arm_weight * p * p;
+
+        if (states[idx].has_r400 == 0u) {
+            for (int j = 0; j < 7; ++j) {
+                states[idx].r400_last_x[j] = x[j];
+            }
+            states[idx].r400_last_energy = energy;
+            states[idx].r400_energy = energy;
+            for (int l = 0; l < 3; ++l) {
+                for (int j = 0; j < 7; ++j) {
+                    states[idx].r400_lags[l * 7 + j] = x[j];
+                }
+            }
+            states[idx].has_r400 = 1u;
+        } else {
+            double new_e = lag_scalar(
+                states[idx].r400_energy,
+                states[idx].r400_last_energy,
+                energy,
+                dt,
+                ENERGY_LAG
+            );
+            for (int l = 0; l < 3; ++l) {
+                double tau = r400.tau[l];
+                for (int j = 0; j < 7; ++j) {
+                    int li = l * 7 + j;
+                    states[idx].r400_lags[li] = lag_scalar(
+                        states[idx].r400_lags[li],
+                        states[idx].r400_last_x[j],
+                        x[j],
+                        dt,
+                        tau
+                    );
+                }
+            }
+            for (int j = 0; j < 7; ++j) {
+                states[idx].r400_last_x[j] = x[j];
+            }
+            states[idx].r400_last_energy = energy;
+            states[idx].r400_energy = new_e;
+        }
+
+        double q = states[idx].r400_energy;
+        double gate = 1.0LF / (1.0LF + positive_f64(q) / (r400.level * r400.level));
+        double a0 = states[idx].r400_lags[0];
+        double b0 = states[idx].r400_lags[7];
+        double l30 = states[idx].r400_lags[14];
+        double arm_f[4];
+        arm_f[0] = a0; arm_f[1] = b0; arm_f[2] = l30; arm_f[3] = p - a0;
+
+        double mf[R400_MEMORY_FEATURES];
+        for (int i = 0; i < 4; ++i) mf[i] = arm_f[i];
+        for (int i = 0; i < 3; ++i) {
+            double s0 = states[idx].r400_lags[i * 7];
+            mf[4 + i] = s0 * abs(s0);
+            mf[7 + i] = s0 * s0;
+        }
+        for (int i = 0; i < 4; ++i) mf[10 + i] = gate * arm_f[i];
+        for (int i = 0; i < 6; ++i) {
+            mf[14 + i] = gate * states[idx].r400_lags[1 + i] * 0.1LF;
+            mf[20 + i] = gate * states[idx].r400_lags[8 + i] * 0.1LF;
+        }
+
+        for (int o = 0; o < OUTPUTS; ++o) {
+            double acc = 0.0LF;
+            for (int f_idx = 0; f_idx < R400_MEMORY_FEATURES; ++f_idx) {
+                acc += mf[f_idx] * r400.memory_weights[f_idx * OUTPUTS + o];
+            }
+            xyz[o] += 0.001LF * acc;
+        }
+
+        double rv = positive_f64(q) / (r400.vertical_level * r400.vertical_level);
+        double weight = 1.0LF / (1.0LF + rv * rv);
+        for (int i = 0; i < POINTS; ++i) {
+            int k = 3 * i + 1;
+            xyz[k] += weight * ((1.0LF + r400.vertical[i]) * base_y[i] - xyz[k]);
+        }
+
+        double sf[R400_STATE_FEATURES];
+        for (int i = 0; i < DOF; ++i) {
+            sf[i] = saturate_f64(z[i] / 0.009LF);
+            sf[DOF + i] = saturate_f64(v[i] / 0.28LF);
+        }
+        sf[10] = p;
+        sf[11] = a0;
+        sf[12] = b0;
+        sf[13] = l30;
+        sf[14] = abs(p) * p;
+        sf[15] = p * p;
+        for (int i = 0; i < 6; ++i) {
+            sf[16 + i] = 0.1LF * states[idx].r400_lags[1 + i];
+            sf[22 + i] = 0.1LF * states[idx].r400_lags[8 + i];
+        }
+        for (int o = 0; o < OUTPUTS; ++o) {
+            double acc = 0.0LF;
+            for (int f_idx = 0; f_idx < R400_STATE_FEATURES; ++f_idx) {
+                acc += sf[f_idx] * r400.state_weights[f_idx * OUTPUTS + o];
+            }
+            xyz[o] += 0.001LF * acc;
+        }
+
+        double s = q / 16.0LF;
+        double ratio = 1.0LF - r400.vertical_soften / (1.0LF + s * s);
+        for (int i = 0; i < POINTS; ++i) {
+            xyz[3 * i + 1] *= ratio;
+        }
+    }
+
+    // 3. History
+    double hf[HISTORY_BASE_FEATURES];
+    history_features(d, p, hf);
+    if (states[idx].has_history == 0u) {
+        for (int j = 0; j < HISTORY_BASE_FEATURES; ++j) {
+            states[idx].hist_last[j] = hf[j];
+            for (int l = 0; l < 3; ++l) {
+                states[idx].hist_single[l * HISTORY_BASE_FEATURES + j] = hf[j];
+                states[idx].hist_triple[l * HISTORY_BASE_FEATURES + j] = hf[j];
+            }
+        }
+        states[idx].has_history = 1u;
+    } else {
+        double hist_lags[3];
+        hist_lags[0] = 0.018LF;
+        hist_lags[1] = 0.075LF;
+        hist_lags[2] = 0.24LF;
+        for (int l = 0; l < 3; ++l) {
+            double q = dt / hist_lags[l];
+            double e = exp_f64(-q);
+            double m = -expm1_f64(-q) / q;
+            int base = l * HISTORY_BASE_FEATURES;
+            for (int j = 0; j < HISTORY_BASE_FEATURES; ++j) {
+                double y0 = states[idx].hist_single[base + j];
+                states[idx].hist_single[base + j] =
+                    e * y0 + (m - e) * states[idx].hist_last[j] + (1.0LF - m) * hf[j];
+            }
+        }
+        double qc = dt / HIST_CASCADE;
+        double ec = exp_f64(-qc);
+        double mc = -expm1_f64(-qc) / qc;
+        for (int j = 0; j < HISTORY_BASE_FEATURES; ++j) {
+            double before = states[idx].hist_last[j];
+            double now = hf[j];
+            for (int stage = 0; stage < 3; ++stage) {
+                int sidx = stage * HISTORY_BASE_FEATURES + j;
+                double prev = states[idx].hist_triple[sidx];
+                double next = ec * prev + (mc - ec) * before + (1.0LF - mc) * now;
+                before = prev;
+                now = next;
+                states[idx].hist_triple[sidx] = next;
+            }
+        }
+        for (int j = 0; j < HISTORY_BASE_FEATURES; ++j) {
+            states[idx].hist_last[j] = hf[j];
+        }
+    }
+
+    double cap = cases[cid].history_cap_mm;
+    double sign = is_right ? -1.0LF : 1.0LF;
+    for (int o = 0; o < OUTPUTS; ++o) {
+        double acc = 0.0LF;
+        for (int f_idx = 0; f_idx < 147; ++f_idx) {
+            acc += states[idx].hist_single[f_idx] * cases[cid].history_weights[f_idx * OUTPUTS + o];
+        }
+        for (int j = 0; j < HISTORY_BASE_FEATURES; ++j) {
+            int f_idx = 147 + j;
+            acc += states[idx].hist_triple[98 + j] * cases[cid].history_weights[f_idx * OUTPUTS + o];
+        }
+        double low = (acc < cap) ? acc : cap;
+        double clamped = (low > -cap) ? low : -cap;
+        double val = xyz[o] + 0.001LF * clamped;
+        outputs[idx].points[o] = ((o % 3) == 0) ? (sign * val) : val;
+    }
+}

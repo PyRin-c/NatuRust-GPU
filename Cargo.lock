@@ -364,6 +364,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "naturust-gpu"
+version = "0.1.0"
+dependencies = [
+ "naturust",
+]
+
+[[package]]
 name = "naturust-py"
 version = "0.1.0"
 dependencies = [

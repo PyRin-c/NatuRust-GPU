@@ -1,0 +1,64 @@
+#version 460
+#extension GL_ARB_gpu_shader_fp64 : require
+
+layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform VertexMapParams {
+    double size;
+    double rotation[9];
+    uint vertex_count;
+    uint has_rotation;
+    uint _pad0;
+    uint _pad1;
+} pc;
+
+layout(std430, set = 0, binding = 0) readonly buffer StartsBuf {
+    uint starts[];
+};
+
+layout(std430, set = 0, binding = 1) readonly buffer IndicesBuf {
+    uint point_indices[];
+};
+
+layout(std430, set = 0, binding = 2) readonly buffer WeightsBuf {
+    double weights[];
+};
+
+layout(std430, set = 0, binding = 3) readonly buffer DispBuf {
+    double displacement[];
+};
+
+layout(std430, set = 0, binding = 4) writeonly buffer OutBuf {
+    double out_xyz[];
+};
+
+void main() {
+    uint v = gl_GlobalInvocationID.x;
+    if (v >= pc.vertex_count) {
+        return;
+    }
+    uint start = starts[v];
+    uint end = starts[v + 1u];
+    double sx = 0.0LF;
+    double sy = 0.0LF;
+    double sz = 0.0LF;
+    for (uint idx = start; idx < end; ++idx) {
+        uint p = point_indices[idx];
+        double w = weights[idx];
+        sx += w * displacement[3u * p];
+        sy += w * displacement[3u * p + 1u];
+        sz += w * displacement[3u * p + 2u];
+    }
+    double lx = pc.size * sx;
+    double ly = pc.size * sy;
+    double lz = pc.size * sz;
+    if (pc.has_rotation != 0u) {
+        out_xyz[3u * v]      = pc.rotation[0] * lx + pc.rotation[1] * ly + pc.rotation[2] * lz;
+        out_xyz[3u * v + 1u] = pc.rotation[3] * lx + pc.rotation[4] * ly + pc.rotation[5] * lz;
+        out_xyz[3u * v + 2u] = pc.rotation[6] * lx + pc.rotation[7] * ly + pc.rotation[8] * lz;
+    } else {
+        out_xyz[3u * v]      = lx;
+        out_xyz[3u * v + 1u] = ly;
+        out_xyz[3u * v + 2u] = lz;
+    }
+}

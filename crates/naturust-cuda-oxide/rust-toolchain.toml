@@ -1,0 +1,5 @@
+# Pinned toolchain matching NVIDIA/cuda-rust (cuda-oxide) compiler backend requirements.
+# Adjust the channel to match your installed `NVIDIA/cuda-rust` commit's rust-toolchain.toml.
+[toolchain]
+channel = "1.99.1"
+components = ["rust-src", "rustc-dev", "llvm-tools", "rustfmt", "clippy"]
