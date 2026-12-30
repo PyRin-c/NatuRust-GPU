@@ -168,7 +168,7 @@ const offsets = [0, triangles.length, triangles.length + lines.length];
 buffer(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([].concat(...elements)));
 
 let yaw = view0.yaw, pitch = view0.pitch, playing = true, frame = 0, clock = null;
-const LABEL_PX = 16, LABEL_MIN = { width: 104, height: 72 };
+const LABEL_PX = 16, LABEL_MIN = { width: 104, height: 72 }, LABEL_PREFERENCE = 1.2;
 const layout = { columns: 1, rows: 1, labelled: true, band: 0 };
 window.meshLayout = layout;
 
@@ -180,7 +180,8 @@ function chooseLayout(width, height) {
     const labelled = cw >= LABEL_MIN.width && ch >= LABEL_MIN.height;
     const meshHeight = ch - (labelled ? LABEL_PX : 0);
     const scale = Math.min(cw / halfWidth, meshHeight / halfHeight);
-    if (!best || scale > best.scale) best = { columns: c, rows: r, labelled, scale };
+    const score = scale * (labelled ? LABEL_PREFERENCE : 1);
+    if (!best || score > best.score) best = { columns: c, rows: r, labelled, scale, score };
   }
   return best;
 }
