@@ -1,8 +1,13 @@
 # NatuRust-GPU
 
-[NatuRust](https://github.com/takurot/NatuRust)（るーさん作 [NatuPy](https://github.com/mino-minomushi/NatuPy) の Rust 移植）をフォークし、**GPU 並列演算（CUDA / Vulkan Compute / NVIDIA `cuda-rust`）**に対応させた拡張リポジトリです。
+> **プロジェクト系譜（3 次フォーク・GPU 演算対応版）**
+> 1. **1 次（原著）**: るーさん（X: [@ru__ru__ru__ru](https://x.com/ru__ru__ru__ru)）による **[NatuPy](https://github.com/mino-minomushi/NatuPy)**（有限変形 FEM 解析をもとにした簡易数式モデル・係数・検証データ・論文）
+> 2. **2 次（Rust 移植）**: takurot さんによる **[NatuRust](https://github.com/takurot/NatuRust)**（Rust 移植・CLI・Python バインディング・`VertexMap`）
+> 3. **3 次（本リポジトリ・GPU 演算対応版）**: PyRin-c による **[NatuRust-GPU](https://github.com/PyRin-c/NatuRust-GPU)**（**CUDA / ネイティブ Vulkan Compute / NVIDIA 公式 `cuda-rust` (`cuda-oxide`)** の GPU 並列演算と RTX 5080 検証 GUI を追加）
 
 元の `naturust` クレート（`#![forbid(unsafe_code)]`・外部依存ゼロ）の仕様と精度を保ったまま、1 スレッド = 1 モデル（群衆バッチ）および 1 スレッド = 1 頂点（`VertexMap`）の **IEEE 754 `f64` SIMT 演算**を追加しています。
+
+[メイン README（日本語）](README.ja.md) · [Main README (English)](README.md) · [Rust / GPU リファレンス](docs/RUST.ja.md)
 
 ---
 
@@ -105,16 +110,13 @@ batch.step(1.0 / 60.0, &drives, &arms, &mut out)?;
 
 ---
 
-## 自分の GitHub リポジトリへ Push する手順
+## リポジトリとブランチ運用
 
-本ディレクトリは `takurot/NatuRust` を `upstream` としてフォーク済みです。ご自身の GitHub に空リポジトリ `NatuRust-GPU` を作成したあと、以下で Push できます。
+本リポジトリは [PyRin-c/NatuRust-GPU](https://github.com/PyRin-c/NatuRust-GPU) として公開されており、`takurot/NatuRust` を `upstream` とする公式 Fork です。上流 `NatuRust` の更新を取り込む場合は以下を実行します。
 
 ```powershell
-cd vendor\NatuRust-GPU
-git add -A
-git commit -m "feat: add CUDA, Vulkan Compute f64, and NVIDIA cuda-rust (cuda-oxide) GPU backends"
-git remote add origin https://github.com/<your-username>/NatuRust-GPU.git
-git push -u origin main
+git fetch upstream
+git merge upstream/main
 ```
 
 ---

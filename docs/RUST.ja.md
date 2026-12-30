@@ -1,9 +1,9 @@
-# NatuRust の使い方
+# NatuRust-GPU の使い方
 
-[English](RUST.md) · [READMEに戻る](../README.ja.md)
+[English](RUST.md) · [READMEに戻る](../README.ja.md) · [GPU 詳細ガイド](../README.gpu.ja.md)
 
-NatuRust は、NatuPy のモデルを Rust で計算します。式も係数も同じなので、結果は NatuPy と同じで、速さだけが違います。
-Rust、Python、コマンドのどれからでも使えます。
+本リポジトリ（[PyRin-c/NatuRust-GPU](https://github.com/PyRin-c/NatuRust-GPU)）は、**NatuPy（るーさん）→ NatuRust（takurot さん）→ NatuRust-GPU（PyRin-c）** の 3 次フォーク（GPU 演算対応版）です。
+CPU 版の `naturust` は式も係数も NatuPy と同じまま、加えて GPU 並列計算クレート `naturust-gpu`（CUDA / Vulkan Compute `f64`）および `naturust-cuda-oxide`（NVIDIA `cuda-rust`）を提供します。
 
 1. [変わることと、変わらないこと](#1-変わることと変わらないこと)
 2. [入れ方](#2-入れ方)
@@ -13,6 +13,7 @@ Rust、Python、コマンドのどれからでも使えます。
 6. [群衆デモ](#6-群衆デモ)
 7. [速さ](#7-速さ)
 8. [natupy との違い](#8-natupy-との違い)
+9. [GPU バックエンド](#9-gpu-バックエンド)
 
 ## 1. 変わることと、変わらないこと
 
@@ -30,8 +31,8 @@ Rust、Python、コマンドのどれからでも使えます。
 Rust 1.85 以上（<https://rustup.rs>）が必要です。Python のパッケージには Python 3.9 以上も必要です。
 
 ```bash
-git clone https://github.com/takurot/NatuRust
-cd NatuRust
+git clone https://github.com/PyRin-c/NatuRust-GPU
+cd NatuRust-GPU
 python3 -m venv .venv
 . .venv/bin/activate
 pip install "./crates/naturust-py[numpy]"
@@ -107,7 +108,9 @@ print(offsets.shape)
 
 ```toml
 [dependencies]
-naturust = { git = "https://github.com/takurot/NatuRust" }
+naturust = { git = "https://github.com/PyRin-c/NatuRust-GPU" }
+# GPU バッチ演算を使う場合:
+naturust-gpu = { git = "https://github.com/PyRin-c/NatuRust-GPU" }
 ```
 
 ```rust
@@ -208,3 +211,29 @@ python tools/bench_ratio.py --reference
 - `softness` と `damping` は読み取り専用です。変えるには `tune()` を使います。`rest` は読むたびに新しい辞書を返します。
 - `copy.copy` は独立したモデルを返します。pickle と継承には対応していません。
 - Rust のコマンドは、標準入力の BOM を許し、`--vol` のような省略形を受け付けず、出力先を開けないときは終了コード 2 で終わります。
+
+## 9. GPU バックエンド
+
+本 3 次フォークでは、多数のモデルを同時にステップ実行する `naturust-gpu`（外部クレート依存ゼロ）と、NVIDIA 公式 `NVIDIA/cuda-rust` (`cuda-oxide`) 向けの `naturust-cuda-oxide` を追加しています。
+
+- **`Backend::Cuda`** (`feature = "cuda"`): `nvcc` でビルド時にコンパイルした `f64` PTX を CUDA Driver API から実行（CUDA 12.8+）
+- **`Backend::Vulkan`** (`feature = "vulkan"`): `glslc` でビルド時にコンパイルした `f64` SPIR-V (`GL_ARB_gpu_shader_fp64`) をネイティブ Vulkan 1.3/1.4 Compute で実行（Vulkan SDK 1.3/1.4+、`shaderFloat64` 対応 GPU）
+- **`Backend::Cpu`**: 純 Rust `kernel_core` 参照実装（CPU `SwayModel` とビット一致）
+- **`crates/naturust-cuda-oxide`**: NVIDIA 公式 [`NVIDIA/cuda-rust`](https://github.com/NVIDIA/cuda-rust) の `#[cuda_module]` / `#[kernel]` で `kernel_core` をそのまま GPU コンパイル
+
+```rust
+use naturust::{Condition, Drive, Options, Points, Side, Volume};
+use naturust_gpu::{Backend, GpuBatch, ModelSpec};
+
+let specs = vec![
+    ModelSpec::new(Volume::Ml400, Condition::Bra, Options { side: Side::Left, ..Default::default() }),
+    ModelSpec::new(Volume::Ml400, Condition::Bra, Options { side: Side::Right, ..Default::default() }),
+];
+let mut batch = GpuBatch::new(Backend::Auto, &specs, true)?;
+let drives = vec![Drive::AT_REST; specs.len()];
+let arms = vec![0.0; specs.len()];
+let mut out = vec![Points::default(); specs.len()];
+batch.step(1.0 / 60.0, &drives, &arms, &mut out)?;
+```
+
+群衆ベンチマークとインタラクティブ検証 GUI の起動方法、RTX 5080 実測値、`cuda-oxide` の Windows セットアップ手順は **[README.gpu.ja.md](../README.gpu.ja.md)** を参照してください。

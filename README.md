@@ -1,27 +1,35 @@
-# NatuRust
+# NatuRust-GPU
 
-**Natural Breast Motion Physics in Rust**
+**GPU-Accelerated Natural Breast Motion Physics in Rust (CUDA / Vulkan Compute / NVIDIA `cuda-rust`)**
 
-NatuRust is a Rust port of [NatuPy](https://github.com/mino-minomushi/NatuPy) by るー. It reproduces the natural breast
-motion of 3D avatars with lightweight equations, based on finite-deformation finite element analysis (FEM). It can be
-used from Rust, from Python (package `naturust`) and from the command line.
+> **This repository is a 3rd-generation fork (GPU-accelerated edition):**
+> 1. **1st generation (Original)**: **[NatuPy](https://github.com/mino-minomushi/NatuPy)** by るー ([@ru__ru__ru__ru](https://x.com/ru__ru__ru__ru)) — FEM-fitted reduced-order equations, coefficients, validation data, and paper.
+> 2. **2nd generation (Rust port)**: **[NatuRust](https://github.com/takurot/NatuRust)** by takurot — pure-Rust port (~200x faster on CPU), CLI, Python bindings, and `VertexMap`.
+> 3. **3rd generation (This fork — GPU edition)**: **[NatuRust-GPU](https://github.com/PyRin-c/NatuRust-GPU)** by PyRin-c — forks `NatuRust` to add IEEE 754 `f64` GPU parallel compute via **CUDA PTX**, **Native Vulkan 1.4 Compute (SPIR-V)**, **NVIDIA [`NVIDIA/cuda-rust`](https://github.com/NVIDIA/cuda-rust) (`cuda-oxide`)**, plus an interactive RTX 5080 verification GUI.
+
+NatuRust-GPU keeps the core `naturust` crate (`#![forbid(unsafe_code)]`, zero dependencies) and its equations,
+coefficients, and accuracy completely intact while adding high-throughput GPU backends (`crates/naturust-gpu` and
+`crates/naturust-cuda-oxide`). It can be used from Rust, Python (package `naturust`), the command line, and the local
+GPU verification GUI.
 
 ![NatuRust: the surface mesh and the 19 computed points, coloured by distance from the standing position](docs/banner-naturust.png)
 
 Give it the motion of the thorax; it returns the displacement of 19 points on the breast surface. One step takes about
-3 µs on an Apple M2. For adult bodies only.
+3 µs on an Apple M2 CPU, or **0.47 µs per person (~35,000 people at 60 fps)** on an NVIDIA RTX 5080 GPU in full `f64`.
+For adult bodies only.
 
-[日本語の説明](README.ja.md) · **[How to use NatuRust](docs/RUST.md)** · [Model usage: axes and bones](docs/USAGE.md) · [Equations](docs/MODEL.md) · **[Paper (PDF)](paper/NatuPy_paper_en.pdf)** ([Japanese](paper/NatuPy_paper_ja.pdf))
+[日本語の説明](README.ja.md) · **[GPU Guide (Japanese)](README.gpu.ja.md)** · **[How to use NatuRust / GPU](docs/RUST.md)** · [Model usage: axes and bones](docs/USAGE.md) · [Equations](docs/MODEL.md) · **[Paper (PDF)](paper/NatuPy_paper_en.pdf)** ([Japanese](paper/NatuPy_paper_ja.pdf))
 
 ![100 adult models moving at once in a 10-by-10 grid, with 200 breast surface meshes](docs/naturust-100-people.gif)
 
 *The 100 models vary in size, support condition, and motion phase. Each surface is interpolated from 19 computed points.*
 
-- **Same equations and coefficients as NatuPy, about 200 times faster.** The results agree within 1e-9 mm
+- **Same equations and coefficients as NatuPy and NatuRust.** GPU `f64` outputs agree with CPU `SwayModel` within `1e-12 mm`
+- **Three GPU compute backends:** CUDA (`f64` PTX), Native Vulkan 1.4 Compute (`f64` SPIR-V), and NVIDIA `NVIDIA/cuda-rust` (`cuda-oxide` pure-Rust `#[kernel]`)
 - 9 sizes from 100 mL to **984.55 mL per breast (the largest size)** x 4 conditions (`none`, `bra`, `sports`, `bikini`)
 - `softness` and `damping` parameters for a stronger, longer sway
 - Causal: one call per frame, so it can run during playback
-- Many people or many frames at once: `run()`, `VertexMap` for mesh vertices, crowd demos and a mesh viewer
+- Many people or many frames at once: `run()`, `VertexMap`, `GpuBatch` / `GpuVertexMap`, crowd demos, an interactive RTX 5080 scaling GUI, and a mesh viewer
 
 > **Status: experimental (0.1.0).** The model was compared with FEM, **not with measurements on people**.
 > Do not use it for medical decisions or to claim the performance of a garment.
@@ -32,12 +40,31 @@ You need [Rust](https://rustup.rs) 1.85 or later and Python 3.9 or later. **Noth
 PyPI.** Install from this repository:
 
 ```bash
-git clone https://github.com/takurot/NatuRust
-cd NatuRust
+git clone https://github.com/PyRin-c/NatuRust-GPU
+cd NatuRust-GPU
 python3 -m venv .venv
 . .venv/bin/activate
 pip install "./crates/naturust-py[numpy]"
 ```
+
+For GPU acceleration (`naturust-gpu`), install CUDA Toolkit 12.8+ (`nvcc`) and/or Vulkan SDK 1.3/1.4+ (`glslc`). See
+**[README.gpu.ja.md](README.gpu.ja.md)** and **[docs/RUST.md](docs/RUST.md#9-gpu-backends)** for details.
+
+### GPU tests, benchmarks, and interactive GUI
+
+```powershell
+# Full 36-case x Left/Right x tuning x reset x VertexMap parity tests (CPU / CUDA / Vulkan)
+cargo test -p naturust -p naturust-gpu -- --nocapture
+
+# GPU crowd benchmark (CUDA vs Vulkan vs CPU)
+cargo run --release -p naturust-gpu --example gpu_crowd -- --adult --backend all --people 10000 --frames 60
+
+# Interactive browser GUI for live VRAM, 3D points, heatmap, and 60fps/90fps scaling sweep
+.\scripts\launch-gpu-gui.ps1
+```
+
+For the pure-Rust `NVIDIA/cuda-rust` (`cuda-oxide`) crate (`crates/naturust-cuda-oxide`), see
+[scripts/setup-cuda-oxide-windows.ps1](scripts/setup-cuda-oxide-windows.ps1) and [README.gpu.ja.md](README.gpu.ja.md).
 
 ## Use
 
@@ -132,18 +159,20 @@ on motion outside the fit, the mean error was 0.61 mm (RMSE over 19 points) and 
 
 ## Speed
 
-Apple M2 (8 cores), macOS 27.2, rustc 1.92.0, Python 3.11.2, release builds, with other programs running.
-[Conditions and how to measure](docs/RUST.md#7-speed)
+CPU numbers: Apple M2 (8 cores), macOS 27.2, rustc 1.92.0, Python 3.11.2, release builds (from 2nd-gen upstream `NatuRust`).
+GPU numbers: NVIDIA GeForce RTX 5080 (Windows 11, CUDA 12.8 / Vulkan 1.4.341.1, release builds, including per-frame Host⇔GPU transfers).
+[Conditions and how to measure](docs/RUST.md#7-speed) · [GPU benchmarks](README.gpu.ja.md#実測ベンチマークrtx-5080)
 
-| | NatuPy | NatuRust |
-|---|---|---|
-| One step, 400 mL `none`, 60 Hz | 663 µs | 2.95 µs from Rust (225 times faster); 5.33 µs with `step()` from Python |
-| One person (two models) per frame, in the crowd | 1.36 ms | 6.19 µs (about 220 times faster) |
-| People computed within one 60 fps frame (16.7 ms), no drawing | about 12 | about 2,560 on 1 thread; about 9,000 to 11,000 on 8 threads |
-| Spreading one frame over 10,000 vertices, with rotation | | 108 µs |
+| | NatuPy | NatuRust (CPU) | NatuRust-GPU (RTX 5080 CUDA `f64`) | NatuRust-GPU (RTX 5080 Vulkan `f64`) |
+|---|---|---|---|---|
+| One step, 400 mL `none`, 60 Hz | 663 µs | 2.95 µs from Rust (225x); 5.33 µs from Python | Batch-oriented (0.47 µs / person) | Batch-oriented (4.30 µs / person) |
+| One person (two models) per frame, in the crowd | 1.36 ms | 6.19 µs (~220x) | **0.473 µs** (at 50k people, ~2,870x vs NatuPy) | **4.298 µs** (at 50k people) |
+| People computed within one 60 fps frame (16.7 ms), no drawing | about 12 | ~2,560 on 1 thread; ~9,000–11,000 on 8 threads | **~33,000–35,300** | **~3,760–3,885** |
+| Spreading one frame over 10,000 vertices, with rotation | | 108 µs | `GpuVertexMap` (`5.2e-18 m` parity) | `GpuVertexMap` (`5.2e-18 m` parity) |
 
-The speed does not change the accuracy against FEM. Not included: new sizes, conditions or physics, more points in the
-model (these need new FEM data), a GPU version, WebAssembly, and a C interface for engines such as Unity and Unreal.
+The speed does not change the accuracy against FEM. This 3rd-generation fork adds GPU acceleration (CUDA, Vulkan Compute,
+and `NVIDIA/cuda-rust`); still not included: new sizes, conditions or physics, more points in the model (these need new
+FEM data), WebAssembly, and a C interface for engines such as Unity and Unreal.
 
 ## Paper
 
@@ -185,10 +214,13 @@ and Windows. macOS is not in CI for now (issue #34) and is checked by hand on an
 
 ## Credits and license
 
-NatuPy, the model, its coefficients, the FEM data and the paper are the work of るー
-([@ru__ru__ru__ru](https://x.com/ru__ru__ru__ru) on X). NatuRust is a port of it.
+This repository is a **3rd-generation fork (GPU-accelerated edition)** following this lineage:
 
-[MIT](LICENSE), for the code, the coefficients and the FEM displacements.
+1. **1st generation (Original)**: [NatuPy](https://github.com/mino-minomushi/NatuPy) — the model, its coefficients, the FEM data, and the paper are the work of るー ([@ru__ru__ru__ru](https://x.com/ru__ru__ru__ru) on X).
+2. **2nd generation (Rust port)**: [NatuRust](https://github.com/takurot/NatuRust) — Rust port by takurot.
+3. **3rd generation (GPU edition)**: [NatuRust-GPU](https://github.com/PyRin-c/NatuRust-GPU) — GPU compute backends (CUDA, Vulkan Compute, `NVIDIA/cuda-rust`) and interactive verification GUI by PyRin-c.
+
+[MIT](LICENSE), for the code, the coefficients, the FEM displacements, and the GPU extensions.
 Copyright (c) 2026 るー ([@ru__ru__ru__ru](https://x.com/ru__ru__ru__ru) on X)
 
 One validation motion is based on another MIT project: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

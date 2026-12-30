@@ -1,9 +1,11 @@
-# How to use NatuRust
+# How to use NatuRust-GPU
 
-[日本語](RUST.ja.md) · [Back to the README](../README.md)
+[日本語](RUST.ja.md) · [Back to the README](../README.md) · [GPU Guide (Japanese)](../README.gpu.ja.md)
 
-NatuRust computes the NatuPy model in Rust. It uses the same equations and coefficients, so the results are the same
-as NatuPy's, only faster. It can be used from Rust, from Python, and from the command line.
+This repository ([PyRin-c/NatuRust-GPU](https://github.com/PyRin-c/NatuRust-GPU)) is a **3rd-generation fork (GPU-accelerated edition)**:
+**NatuPy (るー) → NatuRust (takurot) → NatuRust-GPU (PyRin-c)**.
+The core CPU `naturust` crate keeps the exact same equations, coefficients, and accuracy as NatuPy/NatuRust, and adds
+GPU parallel compute crates `naturust-gpu` (CUDA / Vulkan Compute `f64`) and `naturust-cuda-oxide` (`NVIDIA/cuda-rust`).
 
 1. [What changes and what does not](#1-what-changes-and-what-does-not)
 2. [Install](#2-install)
@@ -13,6 +15,7 @@ as NatuPy's, only faster. It can be used from Rust, from Python, and from the co
 6. [Crowd demos](#6-crowd-demos)
 7. [Speed](#7-speed)
 8. [Differences from natupy](#8-differences-from-natupy)
+9. [GPU backends](#9-gpu-backends)
 
 ## 1. What changes and what does not
 
@@ -32,8 +35,8 @@ as NatuPy's, only faster. It can be used from Rust, from Python, and from the co
 You need Rust 1.85 or later (<https://rustup.rs>) and, for the Python package, Python 3.9 or later.
 
 ```bash
-git clone https://github.com/takurot/NatuRust
-cd NatuRust
+git clone https://github.com/PyRin-c/NatuRust-GPU
+cd NatuRust-GPU
 python3 -m venv .venv
 . .venv/bin/activate
 pip install "./crates/naturust-py[numpy]"
@@ -111,7 +114,9 @@ Add the library from this repository:
 
 ```toml
 [dependencies]
-naturust = { git = "https://github.com/takurot/NatuRust" }
+naturust = { git = "https://github.com/PyRin-c/NatuRust-GPU" }
+# For GPU batch compute:
+naturust-gpu = { git = "https://github.com/PyRin-c/NatuRust-GPU" }
 ```
 
 ```rust
@@ -218,3 +223,31 @@ The results are the same. These differ on purpose ([SPEC.md](SPEC.md), chapter 9
 - `copy.copy` returns an independent model. Pickling and subclassing are not supported.
 - The Rust command line accepts a BOM on standard input, rejects abbreviated options such as `--vol`, and exits with
   code 2 when it cannot open the output.
+
+## 9. GPU backends
+
+This 3rd-generation fork adds `naturust-gpu` (zero external crates) for batched GPU stepping and `GpuVertexMap`, plus
+`crates/naturust-cuda-oxide` for NVIDIA's official [`NVIDIA/cuda-rust`](https://github.com/NVIDIA/cuda-rust) (`cuda-oxide`):
+
+- **`Backend::Cuda`** (`feature = "cuda"`): AOT `f64` PTX compiled by `nvcc` at build time, executed via the CUDA Driver API (CUDA 12.8+)
+- **`Backend::Vulkan`** (`feature = "vulkan"`): AOT `f64` SPIR-V (`GL_ARB_gpu_shader_fp64`) compiled by `glslc` at build time, executed via Native Vulkan 1.3/1.4 Compute (requires a `shaderFloat64`-capable GPU)
+- **`Backend::Cpu`**: pure-Rust `kernel_core` reference (bit-for-bit identical to `SwayModel`)
+- **`crates/naturust-cuda-oxide`**: pure-Rust SIMT `#[cuda_module]` / `#[kernel]` sharing `naturust_gpu::kernel_core`
+
+```rust
+use naturust::{Condition, Drive, Options, Points, Side, Volume};
+use naturust_gpu::{Backend, GpuBatch, ModelSpec};
+
+let specs = vec![
+    ModelSpec::new(Volume::Ml400, Condition::Bra, Options { side: Side::Left, ..Default::default() }),
+    ModelSpec::new(Volume::Ml400, Condition::Bra, Options { side: Side::Right, ..Default::default() }),
+];
+let mut batch = GpuBatch::new(Backend::Auto, &specs, true)?;
+let drives = vec![Drive::AT_REST; specs.len()];
+let arms = vec![0.0; specs.len()];
+let mut out = vec![Points::default(); specs.len()];
+batch.step(1.0 / 60.0, &drives, &arms, &mut out)?;
+```
+
+See **[README.gpu.ja.md](../README.gpu.ja.md)** for full GPU build instructions, RTX 5080 benchmarks, the interactive
+verification GUI (`.\scripts\launch-gpu-gui.ps1`), and `cuda-oxide` Windows setup.
