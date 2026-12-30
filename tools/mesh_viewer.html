@@ -326,11 +326,13 @@ document.getElementById("stop").onclick = () => {
   meter.fps = 0; meter.count = 0; meter.since = null;
   updateStatus();
 };
-document.getElementById("reset").onclick = () => {
-  yaw = view0.yaw;
-  pitch = view0.pitch;
+function setView(nextYaw, nextPitch) {
+  if (yaw === nextYaw && pitch === nextPitch) return;
+  yaw = nextYaw;
+  pitch = nextPitch;
   redrawView();
-};
+}
+document.getElementById("reset").onclick = () => setView(view0.yaw, view0.pitch);
 let drag = null;
 canvas.addEventListener("pointerdown", e => {
   if (drag) return;
@@ -353,10 +355,10 @@ canvas.addEventListener("pointermove", e => {
     }
   }
   if (!drag || e.pointerId !== drag.id) return;
-  yaw += (e.clientX - drag.x) * 0.008;
-  pitch = Math.max(-1.4, Math.min(1.4, pitch + (e.clientY - drag.y) * 0.008));
+  const nextYaw = yaw + (e.clientX - drag.x) * 0.008;
+  const nextPitch = Math.max(-1.4, Math.min(1.4, pitch + (e.clientY - drag.y) * 0.008));
   drag.x = e.clientX; drag.y = e.clientY;
-  redrawView();
+  setView(nextYaw, nextPitch);
 });
 </script>
 </body>

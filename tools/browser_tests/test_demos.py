@@ -94,6 +94,10 @@ def test_mesh_can_play_stop_and_change_view(page, tmp_path, people):
     after_browser_frames(page)
     assert paused in status.inner_text()
     assert page.evaluate("window.meshDraws") == draws
+    reset = page.get_by_role("button", name="Reset view")
+    reset.click()
+    after_browser_frames(page)
+    assert page.evaluate("window.meshDraws") == draws
 
     initial_view = canvas.screenshot()
     box = canvas.bounding_box()
@@ -108,7 +112,7 @@ def test_mesh_can_play_stop_and_change_view(page, tmp_path, people):
     assert paused in status.inner_text()
 
     draws = page.evaluate("window.meshDraws")
-    page.get_by_role("button", name="Reset view").click()
+    reset.click()
     page.wait_for_function("draws => window.meshDraws > draws", arg=draws)
     reset_view = canvas.screenshot()
     one_draw = page.evaluate("window.meshDraws") - draws
