@@ -2,7 +2,6 @@
 import base64
 import importlib.util
 import json
-import math
 import os
 import re
 import subprocess
@@ -72,6 +71,16 @@ def test_page_is_self_contained_and_labels_everyone(tmp_path, people):
     assert data["legend_mm"] > 0
 
 
+def test_default_crowd_is_50_to_100_people_and_100_fit_in_a_small_page(tmp_path):
+    assert 50 <= viewer.DEFAULT_PEOPLE <= 100 and viewer.MAX_PEOPLE >= 100
+    done, out = run(tmp_path, "--adult")
+    assert done.returncode == 0, done.stderr
+    assert len(page_data(out.read_text(encoding="utf-8"))["people"]) == viewer.DEFAULT_PEOPLE
+    done, out = run(tmp_path, "--adult", "--people", "100")
+    assert done.returncode == 0, done.stderr
+    assert out.stat().st_size < 6e6
+
+
 def test_neighbours_differ_in_size_condition_and_phase():
     crowd = [viewer.person(i) for i in range(viewer.MAX_PEOPLE)]
     assert len({(v, c) for v, c, _ in crowd[:36]}) == 36
@@ -85,11 +94,12 @@ def test_neighbours_differ_in_size_condition_and_phase():
     assert phases[-1] - phases[0] < viewer.LOOP_FRAMES
 
 
-def test_rest_surface_passes_through_the_19_points_without_folding():
+@pytest.mark.parametrize("steps", [viewer.FINE, viewer.COARSE])
+def test_rest_surface_passes_through_the_19_points_without_folding(steps):
     for volume in naturust.VOLUMES_ML:
         for condition in naturust.CONDITIONS:
             model = naturust.SwayModel(volume, condition, adult=True)
-            surface = viewer.surface(model.rest)
+            surface = viewer.surface(model.rest, steps)
             assert np.array_equal(surface.vertices[surface.points], rest_array(model))
             assert viewer.fold_count(surface, surface.vertices) == 0, (volume, condition)
 
@@ -138,27 +148,35 @@ def test_page_frames_decode_to_step_within_the_stored_resolution(tmp_path):
         assert np.max(np.abs(frames[:, points] - recorded)) <= data["scale_m"] / 2 + 1e-12
 
 
-def test_no_quad_folds_or_crosses_in_any_frame_of_36_people():
-    folded = [(label, key, k) for label, sides in viewer.simulate(36) for key, (surf, frames) in sides.items()
+@pytest.mark.parametrize("steps", [viewer.FINE, viewer.COARSE])
+def test_no_quad_folds_or_crosses_in_any_frame_of_36_people(steps):
+    folded = [(label, key, k) for label, sides in viewer.simulate(36, steps=steps)
+              for key, (surf, frames) in sides.items()
               for k, f in enumerate(frames) if viewer.fold_count(surf, surf.vertices + f)]
     assert folded == []
 
 
-def test_grid_neighbours_across_and_down_differ_in_size_and_condition():
-    for n in range(1, viewer.MAX_PEOPLE + 1):
-        columns = viewer.grid_columns(n)
-        assert abs(columns - math.ceil(math.sqrt(n))) <= 2, n
-        crowd = [viewer.person(i)[:2] for i in range(n)]
-        for i in range(n):
-            neighbours = ([i + 1] if (i + 1) % columns and i + 1 < n else []) + ([i + columns] if i + columns < n else [])
-            for j in neighbours:
-                assert crowd[i][0] != crowd[j][0] and crowd[i][1] != crowd[j][1], (n, i, j)
-
-
-def test_page_lays_people_out_in_the_checked_grid(tmp_path):
-    done, out = run(tmp_path, "--adult", "--people", "16")
+def test_neighbours_across_and_down_differ_for_every_column_count_the_page_may_use(tmp_path):
+    crowd = [viewer.person(i)[:2] for i in range(viewer.MAX_PEOPLE)]
+    usable = [c for c in range(1, viewer.MAX_PEOPLE + 1) if all(c % m for m in viewer.AVOID_COLUMN_MULTIPLES)]
+    assert set(range(1, 4)) <= set(usable) and len(usable) > viewer.MAX_PEOPLE / 2
+    for columns in usable:
+        for i in range(viewer.MAX_PEOPLE):
+            for j in ([i + 1] if (i + 1) % columns else []) + [i + columns]:
+                if j < viewer.MAX_PEOPLE:
+                    assert crowd[i][0] != crowd[j][0] and crowd[i][1] != crowd[j][1], (columns, i, j)
+    done, out = run(tmp_path, "--adult", "--people", "3")
     assert done.returncode == 0, done.stderr
-    assert page_data(out.read_text(encoding="utf-8"))["columns"] == viewer.grid_columns(16)
+    assert page_data(out.read_text(encoding="utf-8"))["avoid_column_multiples"] == list(viewer.AVOID_COLUMN_MULTIPLES)
+
+
+def test_small_crowds_get_the_fine_mesh_and_large_ones_the_coarse_mesh(tmp_path):
+    assert viewer.mesh_steps(1) == viewer.FINE and viewer.mesh_steps(viewer.DEFAULT_PEOPLE) == viewer.COARSE
+    for people in ("1", "20"):
+        done, out = run(tmp_path, "--adult", "--people", people)
+        assert done.returncode == 0, done.stderr
+        rows, columns = page_data(out.read_text(encoding="utf-8"))["shape"]
+        assert (rows - 1, (columns - 1) // 4) == viewer.mesh_steps(int(people))
 
 
 def test_output_cannot_overwrite_the_page_template(tmp_path):

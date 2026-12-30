@@ -25,6 +25,13 @@ SPREAD, REACH = 0.018, 0.5
 COLUMNS = (("T1", "U1", "M1", "N1"), ("T2", "U2", "M2", "N2", "B2"), ("U3", "M3", "N3", "B3"),
            ("U4", "M4", "N4"), ("U5", "M5", "N5"))
 ROW_STEPS, COLUMN_STEPS = 24, 4
+FINE = COARSE = (ROW_STEPS, COLUMN_STEPS)
+DEFAULT_PEOPLE = 1
+AVOID_COLUMN_MULTIPLES = ()
+
+
+def mesh_steps(people):
+    return FINE
 TEMPLATE_PATH = Path(__file__).with_name("mesh_viewer.html")
 TEMPLATE = TEMPLATE_PATH.read_text(encoding="utf-8")
 
