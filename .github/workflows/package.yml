@@ -69,7 +69,9 @@ jobs:
             "$py" -m pip install pytest "$wheel"
             "$py" -c 'from importlib.util import find_spec; assert find_spec("numpy") is None'
             "$py" -m pytest crates/naturust-py/tests/test_without_numpy.py
-            "$py" -m pip install "${wheel}[numpy]" mypy
+            numpy_version=()
+            if [[ "$version" == 39 ]]; then numpy_version=("numpy<2"); fi
+            "$py" -m pip install "${wheel}[numpy]" mypy "${numpy_version[@]}"
             "$py" -m pytest crates/naturust-py/tests
             "$py" tools/with_naturust.py -m pytest -p no:cacheprovider tests/test_model.py
             "$py" tools/with_naturust.py validation/validate.py --check
