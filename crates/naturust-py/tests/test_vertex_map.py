@@ -10,6 +10,7 @@ import pytest
 
 import naturust
 from motion import DT, STEPS, synthetic
+from numeric_comparison import assert_numeric_rows
 
 ROOT = Path(__file__).resolve().parents[3]
 TIPS = {"L": (0.095, 1.13, 0.12), "R": (-0.095, 1.13, 0.12)}
@@ -86,14 +87,16 @@ def test_apply_equals_the_character_formula(side, size, options, rotate):
     vertices = mesh(rest, tip, size)
     vmap = naturust.VertexMap(vertices, tip, rest, size=size, **options)
     weights = [character.vertex_weights(v, tip, rest, size, **options) for v in vertices]
-    worst = 0.0
     for i in range(0, STEPS, 8):
         moved = m.step(DT, *synthetic(i * DT))
         rotation = turn(i) if rotate else None
         ours = vmap.apply(moved, rotation)
-        assert ours.shape == (len(vertices), 3) and ours.dtype == np.float64
-        worst = max(worst, float(np.max(np.abs(ours - expected_apply(weights, moved, size, rotation)))))
-    assert worst < APPLY_TOLERANCE_M
+        expected = expected_apply(weights, moved, size, rotation)
+        shape = (len(vertices), 3)
+        context = f"side={side}, size={size}, rotate={rotate}, frame {i + 1}"
+        assert ours.shape == expected.shape == shape, context
+        assert ours.dtype == np.float64, context
+        assert_numeric_rows(ours, expected, shape=shape, atol=APPLY_TOLERANCE_M, context=context, item="vertex")
     assert np.any(ours != 0)
 
 

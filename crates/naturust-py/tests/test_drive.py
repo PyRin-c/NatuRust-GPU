@@ -5,6 +5,7 @@ import pytest
 
 import natupy
 import naturust
+from numeric_comparison import assert_numeric_rows
 
 TOLERANCE = 1e-9
 
@@ -32,9 +33,9 @@ def test_drive_from_poses_matches_natupy(n, loop, fps):
     positions, rotations = poses(n)
     expected = natupy.drive_from_poses(positions, rotations, fps, loop=loop)
     got = naturust.drive_from_poses(positions, rotations, fps, loop=loop)
-    assert type(got) is list and all(type(row) is list and len(row) == 9 for row in got)
-    assert len(got) == len(expected) == n
-    assert max(abs(a - b) for r, s in zip(got, expected) for a, b in zip(r, s)) < TOLERANCE
+    assert type(got) is list and all(type(row) is list for row in got)
+    assert_numeric_rows(got, expected, shape=(n, 9), atol=TOLERANCE,
+                        context=f"{n} frames at {fps} fps, loop={loop}", item="frame")
 
 
 def test_drive_from_poses_takes_loop_by_position_and_any_truthy_value():

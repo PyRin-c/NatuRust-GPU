@@ -21,6 +21,8 @@ DOUBTFUL = {(743.54, "none", "run_unseen"), (743.54, "bikini", "run_unseen"),
             (743.54, "sports", "run_unseen"), (743.54, "sports", "run_fitted"),
             (400.0, "sports", "run_unseen"), (400.0, "sports", "run_fitted")}
 TIP = 3 * POINTS.index("N3") + 1
+RESULT_HEADER = ["volume_ml", "condition", "motion", "role", "fem_tip_range_mm", "model_tip_range_mm",
+                 "rmse_19_points_mm", "fem_quality"]
 
 
 def table(path):
@@ -42,8 +44,20 @@ def last_lap(volume, condition, run):
     return out[-n:]
 
 
-def scores(got, fem):
-    error = [(a - b) ** 2 for r, s in zip(got, fem) for a, b in zip(r, s)]
+def scores(got, fem, case):
+    if not got or len(got) != len(fem):
+        raise ValueError(f"{case}: got {len(got)} model and {len(fem)} FEM frames")
+    components = 3 * len(POINTS)
+    error = []
+    for frame, (model_row, fem_row) in enumerate(zip(got, fem), 1):
+        if len(model_row) != components or len(fem_row) != components:
+            raise ValueError(f"{case}, frame {frame}: expected {components} model and FEM components, "
+                             f"got {len(model_row)} and {len(fem_row)}")
+        for component, (model_value, fem_value) in enumerate(zip(model_row, fem_row), 1):
+            if not math.isfinite(model_value) or not math.isfinite(fem_value):
+                raise ValueError(f"{case}, frame {frame}, component {component}: "
+                                 f"non-finite displacement ({model_value} model, {fem_value} FEM)")
+            error.append((model_value - fem_value) ** 2)
     width = [max(r[TIP] for r in x) - min(r[TIP] for r in x) for x in (fem, got)]
     return [f"{width[0]:.3f}", f"{width[1]:.3f}", f"{math.sqrt(sum(error) / len(error)):.3f}"]
 
@@ -53,7 +67,8 @@ def running():
         for condition in CONDITIONS:
             for run in PERIOD:
                 fem = table(HERE / "fem" / f"{volume:g}_{condition}_{run}.csv")
-                yield [f"{volume:g}", condition, "run", run[4:], *scores(last_lap(volume, condition, run), fem),
+                case = [f"{volume:g}", condition, "run", run[4:]]
+                yield [*case, *scores(last_lap(volume, condition, run), fem, " ".join(case)),
                        "doubtful" if (volume, condition, run) in DOUBTFUL else "ok"]
 
 
@@ -70,28 +85,44 @@ def dance():
                 if t >= 0.12:
                     got.append([1000 * x for k in POINTS for x in moved[k]])
             fem = list(struct.iter_unpack("<57f", archive.read(f"{volume}_{condition}.f32")))
-            if len(fem) != len(got):
-                raise ValueError(f"{volume} {condition}: {len(fem)} and {len(got)} frames")
-            yield [volume, condition, "dance", role, *scores(got, fem), "ok"]
+            case = [volume, condition, "dance", role]
+            yield [*case, *scores(got, fem, " ".join(case)), "ok"]
+
+
+def check_results(rows, saved):
+    if len(rows) != len(saved):
+        sys.exit("results.csv has a different number of rows")
+    if saved[0] != RESULT_HEADER:
+        sys.exit("results.csv has a different header")
+    for row, recorded in zip(rows[1:], saved[1:]):
+        case = " ".join(row[:4])
+        if len(row) != len(RESULT_HEADER) or len(recorded) != len(RESULT_HEADER):
+            sys.exit(f"{case}: expected {len(RESULT_HEADER)} columns in each result, got {len(row)} and {len(recorded)}")
+        if row[:4] != recorded[:4]:
+            sys.exit(f"{case}: differs from results.csv case {' '.join(recorded[:4])}")
+        for metric, actual, expected in zip(RESULT_HEADER[4:7], row[4:7], recorded[4:7]):
+            try:
+                actual_value, expected_value = float(actual), float(expected)
+            except ValueError:
+                sys.exit(f"{case}: {metric} is not numeric ({actual!r} vs {expected!r})")
+            if not math.isfinite(actual_value) or not math.isfinite(expected_value):
+                sys.exit(f"{case}: {metric} is not finite ({actual} vs {expected})")
+            if abs(actual_value - expected_value) > 0.0011:
+                sys.exit(f"{case}: {metric} differs from results.csv ({actual} vs {expected})")
 
 
 def main():
-    head = ["volume_ml", "condition", "motion", "role", "fem_tip_range_mm", "model_tip_range_mm",
-            "rmse_19_points_mm", "fem_quality"]
-    rows = [head] + list(running()) + list(dance())
+    rows = [RESULT_HEADER] + list(running()) + list(dance())
+    check = "--check" in sys.argv
+    if check:
+        with open(HERE / "results.csv", encoding="utf-8", newline="") as f:
+            check_results(rows, list(csv.reader(f)))
     for r in rows:
         print("  ".join(f"{x:>18}" for x in r))
     new = [r for r in rows if r[2] == "dance" and r[3] == "unseen"]
     print(f"dance, {len(new)} unseen pairs: mean RMSE {sum(float(r[6]) for r in new) / len(new):.2f} mm, "
           f"mean error of the tip range {sum(abs(float(r[4]) - float(r[5])) for r in new) / len(new):.2f} mm")
-    if "--check" in sys.argv:
-        with open(HERE / "results.csv", encoding="utf-8", newline="") as f:
-            old = list(csv.reader(f))
-        if len(rows) != len(old):
-            sys.exit("results.csv has a different number of rows")
-        for a, b in zip(rows[1:], old[1:]):
-            if a[:4] != b[:4] or any(abs(float(x) - float(y)) > 0.0011 for x, y in zip(a[4:7], b[4:7])):
-                sys.exit(f"differs from results.csv: {a} {b}")
+    if check:
         print("same as results.csv")
     else:
         with open(HERE / "results.csv", "w", encoding="utf-8", newline="") as f:

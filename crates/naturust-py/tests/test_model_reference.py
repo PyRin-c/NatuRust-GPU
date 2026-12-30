@@ -8,6 +8,7 @@ import pytest
 import natupy
 import naturust
 from motion import DT, STEPS, synthetic
+from numeric_comparison import assert_numeric_rows
 
 ROOT = Path(__file__).resolve().parents[3]
 CASES = [(v, c) for v in natupy.VOLUMES_ML for c in natupy.CONDITIONS]
@@ -58,7 +59,7 @@ def play(module, volume, condition, knobs, ops):
     for op in ops:
         if op[0] == "step":
             moved = model.step(*op[1:])
-            out.append([1000 * x for k in natupy.POINTS for x in moved[k]])
+            out.append([[1000 * x for x in moved[k]] for k in natupy.POINTS])
         elif op[0] == "tune":
             model.tune(**op[1])
         else:
@@ -72,9 +73,12 @@ def test_matches_natupy(volume, condition, name):
     knobs, ops = INPUTS[name]()
     reference, expected = play(natupy, volume, condition, knobs, ops)
     model, got = play(naturust, volume, condition, knobs, ops)
-    assert len(got) == len(expected)
-    worst = max(abs(a - b) for r, s in zip(got, expected) for a, b in zip(r, s))
-    assert worst < TOLERANCE_MM
+    context = f"{volume:g} mL {condition}, {name}"
+    frames = sum(op[0] == "step" for op in ops)
+    assert len(got) == len(expected) == frames, f"{context}: expected {frames} frames"
+    for frame, (moved, reference_moved) in enumerate(zip(got, expected), 1):
+        assert_numeric_rows(moved, reference_moved, shape=(len(natupy.POINTS), 3), atol=TOLERANCE_MM,
+                            context=f"{context}, frame {frame}", item="point")
     assert model.rest == reference.rest
     assert (model.softness, model.damping) == (reference.softness, reference.damping)
 
