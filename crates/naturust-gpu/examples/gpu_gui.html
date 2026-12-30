@@ -190,9 +190,9 @@
   .tile-head .tspec { color: #e2e8f0; }
   .tile-canvas {
     width: 100%;
-    height: 122px;
+    height: 136px;
     display: block;
-    background: #050914;
+    background: #0b1020;
   }
   .tile-foot {
     display: flex;
@@ -213,15 +213,29 @@
 
   .viz-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; }
   @media (max-width: 1280px) { .viz-grid { grid-template-columns: 1fr; } }
+  .legend-bar-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .turbo-bar {
+    width: 130px;
+    height: 10px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+  }
   .canvas-box {
     position: relative;
-    height: 310px;
-    background: #050914;
+    height: 330px;
+    background: #0b1020;
     border: 1px solid var(--border);
     border-radius: 8px;
     overflow: hidden;
     content-visibility: auto;
-    contain-intrinsic-size: auto none auto 310px;
+    contain-intrinsic-size: auto none auto 330px;
   }
   .canvas-box canvas { width: 100%; height: 100%; display: block; }
   .canvas-overlay {
@@ -396,11 +410,22 @@
           <input type="number" id="galleryOffset" min="0" value="0" style="width:82px;">
         </label>
         <button type="button" class="small" id="btnNextPage">次へ ▶</button>
-        <span style="margin-left:auto;display:flex;gap:5px;align-items:center;">
+        <span style="margin-left:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+          <label>表示:
+            <select id="renderMode">
+              <option value="mesh" selected>曲面メッシュ（NatuRust 標準）</option>
+              <option value="wire">ワイヤー（19点のみ）</option>
+            </select>
+          </label>
+          <span class="legend-bar-wrap">
+            <span>0</span>
+            <span class="turbo-bar" id="turboBar"></span>
+            <span id="legendTop">50 mm</span>
+          </span>
           視点:
-          <button type="button" class="small" data-angle="0,0.12">正面</button>
-          <button type="button" class="small" data-angle="0.32,0.18">斜め</button>
-          <button type="button" class="small" data-angle="1.35,0.10">横</button>
+          <button type="button" class="small" data-angle="0,0.28">正面</button>
+          <button type="button" class="small" data-angle="0.42,0.24">斜め</button>
+          <button type="button" class="small" data-angle="1.28,0.16">横</button>
         </span>
       </div>
       <div class="gallery-scroll" id="galleryScroll">
@@ -420,7 +445,7 @@
         </h2>
         <div class="canvas-box" id="view3dBox">
           <canvas id="view3dCanvas"></canvas>
-          <div class="canvas-overlay" id="view3dCaption">左右 38 点（薄線: 静止位置 / カラー点: リアルタイム変位）</div>
+          <div class="canvas-overlay" id="view3dCaption">曲面補間メッシュ（Cubic Hermite + VertexMap / 白点: 計算した 19 点 / 色: 静止からの変位）</div>
         </div>
       </div>
 
@@ -477,14 +502,17 @@ const $ = (id) => document.getElementById(id);
 let running = false;
 let busy = false;
 let visible = true;
-let yaw = 0.28, pitch = 0.16;
+let yaw = 0.0, pitch = 0.30;
 let dragging = false, lastX = 0, lastY = 0;
 let lastSpotlight = null;
 let lastGallery = [];
 let restCatalog = [];
+let surfaceCacheCoarse = []; // per cid: { l, r } with (12,3) -> 169 verts, 144 quads
+let surfaceCacheFine = [];   // per cid: { l, r } with (24,4) -> 425 verts, 384 quads (lazy)
 let activePeople = 0;
 let spotlightId = 0;
 let sweepResults = [];
+let legendMm = 50.0;
 
 const COLUMNS = [
   [0, 2, 7, 12],
@@ -493,6 +521,321 @@ const COLUMNS = [
   [5, 10, 15],
   [6, 11, 16]
 ];
+
+// ---------------------------------------------------------------------------
+// NatuRust / mesh_viewer.py exact cubic Hermite spline surface + VertexMap
+// ---------------------------------------------------------------------------
+function splineWeights(knots, ts) {
+  const n = knots.length;
+  const h = new Float64Array(n - 1);
+  for (let i = 0; i < n - 1; i++) h[i] = knots[i + 1] - knots[i];
+  const slope = Array.from({ length: n }, () => new Float64Array(n));
+  slope[0][0] = -1 / h[0];
+  slope[0][1] = 1 / h[0];
+  slope[n - 1][n - 2] = -1 / h[n - 2];
+  slope[n - 1][n - 1] = 1 / h[n - 2];
+  for (let k = 1; k < n - 1; k++) {
+    const s = 1 / (h[k - 1] + h[k]);
+    slope[k][k - 1] = -s;
+    slope[k][k + 1] = s;
+  }
+  const out = Array.from({ length: ts.length }, () => new Float64Array(n));
+  for (let row = 0; row < ts.length; row++) {
+    const t = ts[row];
+    let k = 0;
+    while (k < n - 2 && knots[k + 1] <= t) k++;
+    const u = (t - knots[k]) / h[k];
+    const u2 = u * u, u3 = u2 * u;
+    const c0 = h[k] * (u3 - 2 * u2 + u);
+    const c1 = h[k] * (u3 - u2);
+    const w = out[row];
+    for (let j = 0; j < n; j++) w[j] = c0 * slope[k][j] + c1 * slope[k + 1][j];
+    w[k] += 2 * u3 - 3 * u2 + 1;
+    w[k + 1] += -2 * u3 + 3 * u2;
+  }
+  return out;
+}
+
+function invertMatrix(mat, n) {
+  const a = Array.from({ length: n }, (_, i) => Float64Array.from(mat[i]));
+  const inv = Array.from({ length: n }, (_, i) => {
+    const row = new Float64Array(n);
+    row[i] = 1;
+    return row;
+  });
+  for (let col = 0; col < n; col++) {
+    let piv = col;
+    let best = Math.abs(a[col][col]);
+    for (let r = col + 1; r < n; r++) {
+      const v = Math.abs(a[r][col]);
+      if (v > best) { best = v; piv = r; }
+    }
+    if (piv !== col) {
+      [a[col], a[piv]] = [a[piv], a[col]];
+      [inv[col], inv[piv]] = [inv[piv], inv[col]];
+    }
+    const diag = a[col][col] || 1e-12;
+    for (let j = 0; j < n; j++) { a[col][j] /= diag; inv[col][j] /= diag; }
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const f = a[r][col];
+      if (f === 0) continue;
+      for (let j = 0; j < n; j++) { a[r][j] -= f * a[col][j]; inv[r][j] -= f * inv[col][j]; }
+    }
+  }
+  return inv;
+}
+
+function buildSideSurface(restFlatMm, rowSteps, colSteps) {
+  const rows = rowSteps + 1;
+  const cols = colSteps * (COLUMNS.length - 1) + 1;
+  const vCount = rows * cols;
+  const along = Array.from({ length: rows }, (_, r) => r / rowSteps);
+
+  const curves = [];
+  const pointVerts = new Int32Array(19);
+  for (let c = 0; c < COLUMNS.length; c++) {
+    const pts = COLUMNS[c];
+    const nodes = pts.map((_, k) => Math.floor((k * rowSteps) / (pts.length - 1)));
+    const knots = nodes.map((nd) => nd / rowSteps);
+    const W = splineWeights(knots, along);
+    const curve = new Float64Array(rows * 3);
+    for (let r = 0; r < rows; r++) {
+      let x = 0, y = 0, z = 0;
+      for (let j = 0; j < pts.length; j++) {
+        const w = W[r][j];
+        const p = pts[j];
+        x += w * restFlatMm[3 * p];
+        y += w * restFlatMm[3 * p + 1];
+        z += w * restFlatMm[3 * p + 2];
+      }
+      curve[3 * r] = x; curve[3 * r + 1] = y; curve[3 * r + 2] = z;
+    }
+    curves.push(curve);
+    for (let k = 0; k < pts.length; k++) {
+      pointVerts[pts[k]] = nodes[k] * cols + c * colSteps;
+    }
+  }
+
+  const acrossKnots = COLUMNS.map((_, c) => c / (COLUMNS.length - 1));
+  const acrossTs = Array.from({ length: cols }, (_, c) => c / (cols - 1));
+  const Wc = splineWeights(acrossKnots, acrossTs);
+
+  const restVerts = new Float32Array(vCount * 3);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      let x = 0, y = 0, z = 0;
+      for (let k = 0; k < COLUMNS.length; k++) {
+        const w = Wc[c][k];
+        x += w * curves[k][3 * r];
+        y += w * curves[k][3 * r + 1];
+        z += w * curves[k][3 * r + 2];
+      }
+      const idx = (r * cols + c) * 3;
+      restVerts[idx] = x; restVerts[idx + 1] = y; restVerts[idx + 2] = z;
+    }
+  }
+
+  // Build VertexMap Gaussian weights (spread = 18 mm, reach = 500 mm, matching tools/mesh_viewer.py)
+  const SPREAD = 18.0, REACH = 500.0;
+  const Wg = Array.from({ length: vCount }, () => new Float64Array(19));
+  for (let v = 0; v < vCount; v++) {
+    const vx = restVerts[3 * v], vy = restVerts[3 * v + 1], vz = restVerts[3 * v + 2];
+    let nearest = Infinity, sumG = 0;
+    const g = new Float64Array(19);
+    for (let p = 0; p < 19; p++) {
+      const dx = vx - restFlatMm[3 * p];
+      const dy = vy - restFlatMm[3 * p + 1];
+      const dz = vz - restFlatMm[3 * p + 2];
+      const d = Math.hypot(dx, dy, dz);
+      if (d < nearest) nearest = d;
+      const u = d / SPREAD;
+      const gv = Math.exp(-0.5 * u * u);
+      g[p] = gv;
+      sumG += gv;
+    }
+    const q = Math.max(0, 1 - nearest / REACH);
+    const fade = q * q * (3 - 2 * q);
+    const total = sumG === 0 ? 1 : sumG;
+    const row = Wg[v];
+    for (let p = 0; p < 19; p++) {
+      const w = (fade * g[p]) / total;
+      row[p] = w > 1e-4 ? w : 0;
+    }
+  }
+
+  // Solve M = Wg * inv(Wg[pointVerts, :]) so the curved surface passes exactly through all 19 points
+  const A = Array.from({ length: 19 }, (_, r) => Float64Array.from(Wg[pointVerts[r]]));
+  const Ainv = invertMatrix(A, 19);
+  const M = new Float32Array(vCount * 19);
+  for (let v = 0; v < vCount; v++) {
+    const wRow = Wg[v];
+    const base = v * 19;
+    for (let j = 0; j < 19; j++) {
+      let s = 0;
+      for (let k = 0; k < 19; k++) {
+        const wk = wRow[k];
+        if (wk !== 0) s += wk * Ainv[k][j];
+      }
+      M[base + j] = s;
+    }
+  }
+
+  const quads = [];
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const v0 = r * cols + c;
+      quads.push([v0, v0 + cols, v0 + cols + 1, v0 + 1]);
+    }
+  }
+
+  return {
+    rows, cols, vCount, restVerts, M, quads, pointVerts,
+    // Reusable scratch buffers (zero per-frame GC allocation)
+    curVerts: new Float32Array(vCount * 3),
+    curMag: new Float32Array(vCount),
+    projX: new Float32Array(vCount),
+    projY: new Float32Array(vCount),
+    projZ: new Float32Array(vCount),
+  };
+}
+
+function getCoarseSurface(cid) {
+  if (!surfaceCacheCoarse[cid] && restCatalog[cid]) {
+    surfaceCacheCoarse[cid] = {
+      l: buildSideSurface(restCatalog[cid].l, 12, 3),
+      r: buildSideSurface(restCatalog[cid].r, 12, 3),
+    };
+  }
+  return surfaceCacheCoarse[cid];
+}
+
+function getFineSurface(cid) {
+  if (!surfaceCacheFine[cid] && restCatalog[cid]) {
+    surfaceCacheFine[cid] = {
+      l: buildSideSurface(restCatalog[cid].l, 24, 4),
+      r: buildSideSurface(restCatalog[cid].r, 24, 4),
+    };
+  }
+  return surfaceCacheFine[cid];
+}
+
+const quadSortScratch = [];
+function drawShadedBreastPair(ctx, w, h, surfPair, restPair, movedPair, cy0, cz0, scale, isFine) {
+  ctx.fillStyle = "#0b1020";
+  ctx.fillRect(0, 0, w, h);
+
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp_p = Math.sin(pitch);
+  const disp19 = new Float32Array(57);
+  quadSortScratch.length = 0;
+
+  const sides = [
+    [surfPair.l, restPair.l, movedPair.l],
+    [surfPair.r, restPair.r, movedPair.r],
+  ];
+
+  for (let sIdx = 0; sIdx < 2; sIdx++) {
+    const [surf, rest19, moved19] = sides[sIdx];
+    for (let k = 0; k < 57; k++) disp19[k] = moved19[k] - rest19[k];
+
+    const { vCount, restVerts, M, curVerts, curMag, projX, projY, projZ, quads } = surf;
+    for (let v = 0; v < vCount; v++) {
+      let dx = 0, dy = 0, dz = 0;
+      const mb = v * 19;
+      for (let p = 0; p < 19; p++) {
+        const wv = M[mb + p];
+        if (wv !== 0) {
+          dx += wv * disp19[3 * p];
+          dy += wv * disp19[3 * p + 1];
+          dz += wv * disp19[3 * p + 2];
+        }
+      }
+      const x = restVerts[3 * v] + dx;
+      const y = restVerts[3 * v + 1] + dy;
+      const z = restVerts[3 * v + 2] + dz;
+      curVerts[3 * v] = x;
+      curVerts[3 * v + 1] = y;
+      curVerts[3 * v + 2] = z;
+      curMag[v] = Math.hypot(dx, dy, dz);
+
+      const x0 = x, y0 = y - cy0, z0 = z - cz0;
+      const x1 = cy * x0 + sy * z0;
+      const z1 = -sy * x0 + cy * z0;
+      const y2 = cp * y0 - sp_p * z1;
+      const z2 = sp_p * y0 + cp * z1;
+      const persp = 1.0 / (1.0 - z2 * 0.0011);
+      projX[v] = w * 0.5 + x1 * scale * persp;
+      projY[v] = h * 0.52 - y2 * scale * persp;
+      projZ[v] = z2;
+    }
+
+    for (let q = 0; q < quads.length; q++) {
+      const [a, b, c, d] = quads[q];
+      const depth = 0.25 * (projZ[a] + projZ[b] + projZ[c] + projZ[d]);
+      // View-space lighting normal from diagonal cross product
+      const ax = curVerts[3 * c] - curVerts[3 * a];
+      const ay = curVerts[3 * c + 1] - curVerts[3 * a + 1];
+      const az = curVerts[3 * c + 2] - curVerts[3 * a + 2];
+      const bx = curVerts[3 * d] - curVerts[3 * b];
+      const by = curVerts[3 * d + 1] - curVerts[3 * b + 1];
+      const bz = curVerts[3 * d + 2] - curVerts[3 * b + 2];
+      const nx = ay * bz - az * by;
+      const ny = az * bx - ax * bz;
+      const nz = ax * by - ay * bx;
+      const nlen = Math.hypot(nx, ny, nz) || 1.0;
+      // Rotate normal into view space for consistent 3D shading across camera angles
+      const nx1 = cy * nx + sy * nz;
+      const nz1 = -sy * nx + cy * nz;
+      const ny2 = cp * ny - sp_p * nz1;
+      const nz2 = sp_p * ny + cp * nz1;
+      const ndl = Math.abs((nx1 * 0.25 + ny2 * 0.42 + nz2 * 0.87) / nlen);
+      const shade = 0.66 + 0.34 * ndl;
+      const mag = 0.25 * (curMag[a] + curMag[b] + curMag[c] + curMag[d]);
+      quadSortScratch.push({ sIdx, a, b, c, d, depth, shade, mag });
+    }
+  }
+
+  // Painter's algorithm: far -> near
+  quadSortScratch.sort((u, v) => u.depth - v.depth);
+
+  ctx.lineWidth = isFine ? 0.75 : 0.55;
+  ctx.strokeStyle = isFine ? "rgba(224, 232, 247, 0.44)" : "rgba(224, 232, 247, 0.34)";
+  for (let i = 0; i < quadSortScratch.length; i++) {
+    const q = quadSortScratch[i];
+    const surf = q.sIdx === 0 ? surfPair.l : surfPair.r;
+    const { projX, projY } = surf;
+    const [R, G, B] = turbo(q.mag / legendMm);
+    const k = 0.88 * q.shade;
+    ctx.fillStyle = `rgb(${Math.round(R * k)},${Math.round(G * k)},${Math.round(B * k)})`;
+    ctx.beginPath();
+    ctx.moveTo(projX[q.a], projY[q.a]);
+    ctx.lineTo(projX[q.b], projY[q.b]);
+    ctx.lineTo(projX[q.c], projY[q.c]);
+    ctx.lineTo(projX[q.d], projY[q.d]);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Draw the 19 computed points as crisp white circles with dark navy rim (exact NatuRust style)
+  const ptR = isFine ? 3.1 : 1.7;
+  const rimW = isFine ? 1.2 : 0.75;
+  ctx.fillStyle = "#ffffff";
+  ctx.strokeStyle = "#0a0f1e";
+  ctx.lineWidth = rimW;
+  for (let sIdx = 0; sIdx < 2; sIdx++) {
+    const surf = sIdx === 0 ? surfPair.l : surfPair.r;
+    const { projX, projY, pointVerts } = surf;
+    for (let p = 0; p < 19; p++) {
+      const vi = pointVerts[p];
+      ctx.beginPath();
+      ctx.arc(projX[vi], projY[vi], ptR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+}
 
 // Track which gallery tiles are currently visible inside the scroll container
 const tileMap = new Map(); // slotIdx -> { el, canvas, ctx, idEl, specEl, footEl, visible, personId }
@@ -546,6 +889,19 @@ document.querySelectorAll("button[data-angle]").forEach((btn) => {
     if (lastGallery.length) drawGallery(lastGallery, true);
   });
 });
+// Populate Turbo legend gradient bar matching mesh_viewer.html
+{
+  const stops = [];
+  for (let i = 0; i <= 10; i++) {
+    const [r, g, b] = turbo(i / 10);
+    stops.push(`rgb(${Math.round(r * 0.85)},${Math.round(g * 0.85)},${Math.round(b * 0.85)}) ${i * 10}%`);
+  }
+  $("turboBar").style.background = `linear-gradient(90deg, ${stops.join(",")})`;
+}
+$("renderMode").addEventListener("change", () => {
+  if (lastSpotlight) draw3D(lastSpotlight);
+  if (lastGallery.length) drawGallery(lastGallery, true);
+});
 updateModelsLabel();
 
 function clampOffset() {
@@ -590,8 +946,8 @@ function ensureGalleryTiles(n) {
 
     const canvas = document.createElement("canvas");
     canvas.className = "tile-canvas";
-    canvas.width = 180;
-    canvas.height = 122;
+    canvas.width = 188;
+    canvas.height = 136;
 
     const foot = document.createElement("div");
     foot.className = "tile-foot";
@@ -666,6 +1022,8 @@ async function configureAndStart() {
 
     activePeople = data.people;
     restCatalog = data.rest_catalog || [];
+    surfaceCacheCoarse = new Array(restCatalog.length);
+    surfaceCacheFine = new Array(restCatalog.length);
     spotlightId = 0;
     $("galleryOffset").value = 0;
 
@@ -713,7 +1071,7 @@ $("btnPause").addEventListener("click", () => {
   if (running) requestAnimationFrame(stepLoop);
 });
 $("btnResetView").addEventListener("click", () => {
-  yaw = 0.28; pitch = 0.16;
+  yaw = 0.0; pitch = 0.30;
   if (lastSpotlight) draw3D(lastSpotlight);
   if (lastGallery.length) drawGallery(lastGallery, true);
 });
@@ -740,6 +1098,12 @@ async function stepLoop() {
     $("kpiErr").textContent = `${d.max_err_mm.toExponential(2)} mm`;
 
     lastGallery = d.gallery || [];
+    // Smoothly adapt Turbo color range ceiling (10 mm steps, min 30 mm)
+    const targetLegend = Math.max(30, Math.ceil(Math.max(d.max_disp_mm, 25) / 10) * 10);
+    if (targetLegend > legendMm || d.frame < 10) {
+      legendMm = targetLegend;
+      $("legendTop").textContent = `${legendMm} mm`;
+    }
     drawGallery(lastGallery, false);
 
     lastSpotlight = d.spotlight;
@@ -759,6 +1123,7 @@ function drawGallery(items, forceAll) {
   if (!items.length) return;
   ensureGalleryTiles(items.length);
 
+  const mode = $("renderMode").value;
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
   const cp = Math.cos(pitch), sp_p = Math.sin(pitch);
 
@@ -780,13 +1145,20 @@ function drawGallery(items, forceAll) {
     const ctx = tile.ctx;
     const w = tile.canvas.width;
     const h = tile.canvas.height;
-    ctx.fillStyle = "#050914";
-    ctx.fillRect(0, 0, w, h);
-
     const rc = restCatalog[item.cid];
     if (!rc) continue;
 
-    // Fit larger cups (up to 984.55 mL) comfortably inside the mini tile
+    if (mode === "mesh") {
+      const surfPair = getCoarseSurface(item.cid);
+      if (surfPair) {
+        drawShadedBreastPair(ctx, w, h, surfPair, rc, item, rc.cy, rc.cz, 0.43, false);
+      }
+      continue;
+    }
+
+    ctx.fillStyle = "#0b1020";
+    ctx.fillRect(0, 0, w, h);
+
     const scale = 0.42;
     const cy0 = rc.cy, cz0 = rc.cz;
 
@@ -804,7 +1176,6 @@ function drawGallery(items, forceAll) {
 
     const sides = [[rc.l, item.l], [rc.r, item.r]];
     for (const [restFlat, movedFlat] of sides) {
-      // Rest reference wireframe (faint)
       ctx.strokeStyle = "rgba(148, 163, 184, 0.20)";
       ctx.lineWidth = 0.9;
       for (const col of COLUMNS) {
@@ -815,7 +1186,6 @@ function drawGallery(items, forceAll) {
         }
         ctx.stroke();
       }
-      // Live moved wireframe
       ctx.strokeStyle = "rgba(56, 189, 248, 0.72)";
       ctx.lineWidth = 1.3;
       for (const col of COLUMNS) {
@@ -826,14 +1196,13 @@ function drawGallery(items, forceAll) {
         }
         ctx.stroke();
       }
-      // 19 live points colored by displacement
       for (let p = 0; p < 19; p++) {
         const dx = movedFlat[3 * p] - restFlat[3 * p];
         const dy = movedFlat[3 * p + 1] - restFlat[3 * p + 1];
         const dz = movedFlat[3 * p + 2] - restFlat[3 * p + 2];
         const distMm = Math.hypot(dx, dy, dz);
         const [px, py] = projFlat(movedFlat, p);
-        const [R, G, B] = turbo(distMm / 35.0);
+        const [R, G, B] = turbo(distMm / legendMm);
         ctx.fillStyle = `rgb(${R},${G},${B})`;
         ctx.beginPath();
         ctx.arc(px, py, p === 14 ? 3.2 : 2.0, 0, Math.PI * 2);
@@ -892,9 +1261,36 @@ function draw3D(sp) {
   const h = Math.max(1, Math.floor(rect.height));
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#050914";
-  ctx.fillRect(0, 0, w, h);
   if (!sp) return;
+
+  if ($("renderMode").value === "mesh") {
+    // Find matching case_id from vol + cond (or use spotlight flat mm arrays directly)
+    const vols = [100, 200, 300, 400, 534.21, 635.07, 743.54, 859.93, 984.55];
+    const conds = ["none", "bra", "sports", "bikini"];
+    const vi = vols.findIndex((v) => Math.abs(v - sp.vol) < 0.01);
+    const ci = conds.indexOf(sp.cond);
+    const cid = vi >= 0 && ci >= 0 ? vi * 4 + ci : 0;
+    const rc = restCatalog[cid];
+    const surfPair = getFineSurface(cid);
+    if (rc && surfPair) {
+      const movedL = new Float32Array(57);
+      const movedR = new Float32Array(57);
+      for (let i = 0; i < 19; i++) {
+        movedL[3 * i] = sp.left.moved[i][0] * 1000.0;
+        movedL[3 * i + 1] = sp.left.moved[i][1] * 1000.0;
+        movedL[3 * i + 2] = sp.left.moved[i][2] * 1000.0;
+        movedR[3 * i] = sp.right.moved[i][0] * 1000.0;
+        movedR[3 * i + 1] = sp.right.moved[i][1] * 1000.0;
+        movedR[3 * i + 2] = sp.right.moved[i][2] * 1000.0;
+      }
+      const scale = Math.min(w, h) * 0.0029;
+      drawShadedBreastPair(ctx, w, h, surfPair, rc, { l: movedL, r: movedR }, rc.cy, rc.cz, scale, true);
+      return;
+    }
+  }
+
+  ctx.fillStyle = "#0b1020";
+  ctx.fillRect(0, 0, w, h);
 
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
   const cp = Math.cos(pitch), sp_p = Math.sin(pitch);
@@ -936,7 +1332,7 @@ function draw3D(sp) {
       const r = side.rest[i], m = side.moved[i];
       const distMm = Math.hypot(m[0] - r[0], m[1] - r[1], m[2] - r[2]) * 1000.0;
       const [px, py] = proj(m);
-      const [R, G, B] = turbo(distMm / 35.0);
+      const [R, G, B] = turbo(distMm / legendMm);
       ctx.fillStyle = `rgb(${R},${G},${B})`;
       ctx.beginPath();
       ctx.arc(px, py, i === 14 ? 5.2 : 3.4, 0, Math.PI * 2);
