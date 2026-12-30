@@ -15,7 +15,7 @@
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
   #labels { position: absolute; inset: 0; pointer-events: none; }
   #tip { position: absolute; display: none; pointer-events: none; background: #1b2540; border: 1px solid #34426a; border-radius: 4px; padding: 2px 6px; color: #eef2fa; font-size: 12px; white-space: nowrap; }
-  .label { position: absolute; white-space: nowrap; text-overflow: ellipsis; box-sizing: border-box; overflow: hidden; color: #eef2fa; font-size: 12px; text-shadow: 0 0 3px #0b1020; padding: 4px 6px; }
+  .label { position: absolute; white-space: nowrap; text-overflow: ellipsis; box-sizing: border-box; overflow: hidden; color: #eef2fa; font-size: 12px; line-height: 16px; text-shadow: 0 0 3px #0b1020; padding: 0 6px; }
   footer { padding: 6px 16px 12px; display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: flex-end; }
   #legend { width: 320px; }
   #bar { height: 12px; border-radius: 6px; }
@@ -41,7 +41,7 @@
   model computes. The surface between them is an interpolation, not an FEM mesh: cubic splines through the 19
   standing positions, moved between the points by naturust.VertexMap (Gaussian weights, __SPREAD_MM__ mm spread), solved so the
   surface passes exactly through every computed point. It adds no detail between the points. Motion: the
-  examples/bounce.py loop (2.5 Hz bounce with a twist); each person starts __PHASE_STEP__ frame (1/60 s) after the previous one.
+  examples/bounce.py loop (2.5 Hz bounce with a twist); each person's input is __PHASE_STEP__ frame ahead of the previous one (1 frame = 1/60 s).
   Drag to rotate; when the cells are too small for labels, point at a person to see its size and condition.</p>
 </footer>
 <script id="data" type="application/json">__DATA__</script>
@@ -206,6 +206,7 @@ function transform(aspect) {
 }
 
 const labels = document.getElementById("labels");
+const tip = document.getElementById("tip");
 const labelNodes = data.people.map(p => {
   const node = document.createElement("div");
   node.className = "label"; node.textContent = p.label;
@@ -219,6 +220,7 @@ function resize() {
   canvas.height = Math.round(canvas.clientHeight * ratio);
   const chosen = chooseLayout(canvas.clientWidth, canvas.clientHeight);
   Object.assign(layout, chosen, { band: chosen.labelled ? LABEL_PX * ratio : 0 });
+  tip.style.display = "none";
   const w = 100 / layout.columns, h = 100 / layout.rows;
   labelNodes.forEach((node, i) => {
     node.style.display = layout.labelled ? "" : "none";
@@ -250,7 +252,7 @@ function draw() {
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   const cw = canvas.width / layout.columns, ch = canvas.height / layout.rows, mh = ch - layout.band;
   gl.uniformMatrix4fv(transformUniform, false, transform(cw / mh));
-  gl.uniform1f(pointUniform, Math.max(2, Math.min(9, mh / 40)));
+  gl.uniform1f(pointUniform, Math.max(3, Math.min(9, mh / 40)));
   for (let i = 0; i < people; i++) {
     const x = Math.round((i % layout.columns) * cw), y = Math.round(canvas.height - (Math.floor(i / layout.columns) + 1) * ch);
     gl.viewport(x, y, Math.round(cw), Math.round(mh));
@@ -300,12 +302,12 @@ document.getElementById("reset").onclick = () => { yaw = view0.yaw; pitch = view
 let drag = null;
 canvas.addEventListener("pointerdown", e => {
   if (drag) return;
+  tip.style.display = "none";
   drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
   canvas.setPointerCapture(e.pointerId);
 });
 for (const end of ["pointerup", "pointercancel", "lostpointercapture"])
   canvas.addEventListener(end, e => { if (drag && e.pointerId === drag.id) drag = null; });
-const tip = document.getElementById("tip");
 canvas.addEventListener("pointerleave", () => { tip.style.display = "none"; });
 canvas.addEventListener("pointermove", e => {
   if (!layout.labelled && !drag) {
