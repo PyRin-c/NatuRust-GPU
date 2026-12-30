@@ -45,7 +45,7 @@ fn numpy(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
 fn call_numpy<'py>(
     x: &Bound<'py, PyAny>,
     function: &str,
-    option: (&str, &str),
+    option: (&str, impl IntoPyObject<'py>),
 ) -> PyResult<Bound<'py, PyArrayDyn<f64>>> {
     let py = x.py();
     let kwargs = PyDict::new(py);
@@ -83,7 +83,8 @@ fn shaped(
     let array = call_numpy(x, "asarray", ("order", "K"))?;
     check(array.shape())?;
     // A strided or unaligned view, such as a field of a packed record array, is copied first.
-    let array = call_numpy(array.as_any(), "require", ("requirements", "CA"))?;
+    let requirements = PyList::new(x.py(), ["C", "A"])?;
+    let array = call_numpy(array.as_any(), "require", ("requirements", requirements))?;
     let values = array.readonly().as_slice()?.to_vec();
     Ok(values)
 }
