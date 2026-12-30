@@ -166,9 +166,12 @@ GPU版、WebAssembly、UnityやUnrealなどのエンジン向けのC言語の接
 Python版のNatuPyは、比較の基準として `src/natupy/` に残しています。
 
 ```bash
-pip install . pytest
-pytest tests
-cargo test --workspace
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install . './crates/naturust-py[numpy]' pytest mypy
+python -m pytest tests
+python -m pytest crates/naturust-py/tests
+cargo test --locked --workspace
 python tools/with_naturust.py validation/validate.py --check
 ```
 

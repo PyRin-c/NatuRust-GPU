@@ -172,6 +172,7 @@ def test_a_model_in_the_middle_of_run_is_a_runtime_error_from_another_thread(use
     assert m.softness == 1.0
 
 
+@pytest.mark.filterwarnings("error::DeprecationWarning")
 def test_an_unaligned_view_converts_like_its_aligned_copy():
     drives, arms = frames(8)
     packed = np.zeros(8, dtype=[("tag", "u1"), ("d", "f8", (9,))])

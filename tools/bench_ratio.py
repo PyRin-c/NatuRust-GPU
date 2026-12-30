@@ -1,6 +1,6 @@
 """Check the speed targets of docs/SPEC.md 8.3.
 
-cargo bench -p naturust --bench perf
+cargo bench -p naturust-bench --bench perf
 python tools/bench_ratio.py [--reference] [--criterion target/criterion]
 
 Times the reference implementation (src/natupy), naturust's step() and run() in this Python, and reads the
@@ -87,7 +87,7 @@ def read_criterion(root: Path) -> Tuple[float, float, float]:
         try:
             ns.append(json.loads(path.read_text())["median"]["point_estimate"])
         except FileNotFoundError:
-            raise MissingResult(f"{path} not found: run `cargo bench -p naturust --bench perf` first") from None
+            raise MissingResult(f"{path} not found: run `cargo bench -p naturust-bench --bench perf` first") from None
     return ns[0] / 1e3, ns[1] / 1e3, ns[2] / 1e6
 
 

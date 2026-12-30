@@ -32,8 +32,8 @@ pub struct SwayModel {
 }
 
 fn parse_condition(condition: &Bound<'_, PyAny>) -> PyResult<Condition> {
-    // natupy looks the value up in a dict of aliases first, so an unhashable value is a TypeError.
-    condition.hash()?;
+    // Use the same dict operation as natupy so CPython supplies the same error for an unhashable key.
+    PyDict::new(condition.py()).call_method1("get", (condition,))?;
     let name = condition.cast::<PyString>().ok();
     match name.map(|s| s.to_cow().map(|s| s.parse::<Condition>())) {
         Some(Ok(Ok(c))) => Ok(c),

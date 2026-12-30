@@ -462,7 +462,7 @@ N2、N5、V1、V2 は `crates/naturust-py/tests/` の Python のテストで、`
 | C1 | `tools/with_naturust.py` で `natupy` を差し替え、`tests/test_model.py` を変更せずに全件成功 |
 | C2 | 同じ方法で `validation/validate.py --check` が成功 |
 | C3 | Rust の CLI と `python -m natupy` の出力が、`validation/run_unseen.csv` と `dance.csv` で 7 章の条件どおりに一致。`.9g` の書式は、Python で作った 10,000 個以上の値と文字列の組でも確かめる |
-| C4 | CPython 3.9 と 3.13 で、同じ wheel が C1 に成功 |
+| C4 | Linux では CPython 3.9、3.13、3.14、Windows では CPython 3.13、3.14 で、OS ごとに同じ配布用 wheel がバインディングのテストと C1、C2、NumPy なしでの C6 に成功 |
 | C5 | 5.3 節の表の各行と 9 章の各行を、1 つ以上のテストで確かめる。`run` は、途中のフレームが不正なとき、状態も `out` も変わらないことを含む |
 | C6 | `copy.copy` と `copy.deepcopy` の独立、計算中の別スレッドからの利用が `RuntimeError` になること、NumPy のない環境で `import naturust` と `step()` が動き、`run()` と `VertexMap` が `ImportError` になることを確かめる |
 | C7 | Rust の CLI で、BOM 付きの標準入力、長さ 0 の行、長い行、短い行、増えない `t`、NaN になる入力、開けない出力先、閉じたパイプを確かめる。計算に失敗したとき、既存の出力ファイルが変わらないことを含む |
@@ -501,8 +501,9 @@ CI の機械は時間が揺れるので、CI では大きな後退だけを検�
 - CI は Linux x86-64、macOS arm64、Windows x86-64 でテストします。Python 3.9 のジョブは `ubuntu-24.04` を使います。
   GitHub の macOS ランナーが割り当てられないため、当面は macOS を CI から外し、マージの前に macOS の実機で確認します（Issue #34 で戻します）。
 - MSRV は `cargo +1.85 build --locked -p naturust -p naturust-cli` で確かめます。
-- `cargo package --workspace --exclude naturust-py` が成功します。wheel に、ライセンスの 2 ファイルが入っています。
-- 既存の Python の CI とルートの `tests/` を変えません。`naturust` の Python のテストは、別のジョブで実行します。
+- `cargo package -p naturust -p naturust-cli` が成功します。wheel に、ライセンスの 2 ファイルが入っています。
+- チェックアウトの外に作った仮想環境に sdist をインストールし、`import naturust` と `SwayModel.step()` が成功します。
+- 参照実装の Python CI は独立して実行します。`naturust` の Python のテストは配布用 wheel のジョブで実行します。
 - `cargo llvm-cov -p naturust --fail-under-lines 80` が成功します。
 - `test_violent_input_stays_bounded` と同じ入力で、全ケースの出力が有限かつ 0.3 m 未満です。
 
@@ -590,9 +591,10 @@ cargo run --release -p naturust --example crowd -- --adult [--people 1000] [--th
 | D3 | `crowd.rs` の全フレームの変位が、スレッド数 1 と 4 でビット単位で一致。`crowd.rs` の中の `#[test]` で確かめる。`Cargo.toml` の `[[example]]` に `test = true` を付け、`cargo test` で実行されるようにする |
 | D4 | 両方のデモが、`--adult` なしで終了コード 2 を返す |
 | D5 | 開発機で既定の 200 人を再生する。右が約 1 秒で終わり、左の再生時間が記録した時間の合計と 5% 以内で合い、画面の中央値が標準出力と一致する。再生中の画面の画像を PR に付ける |
+| D6 | 生成した HTML をオフラインの Chromium で開き、両側の初回描画、再生、停止、再度の再生を確認する |
 
 D1、D2 と、`crowd_demo.py` の D4 は、`crates/naturust-py/tests/` のテストで確かめます。D2 は、`naturust.SwayModel` を、変位に 1e-6 mm を足す包みに
-差し替えて行います。`crowd.rs` の D4 は、CI で実行して終了コードを確かめます。
+差し替えて行います。`crowd.rs` の D4 は、CI で実行して終了コードを確かめます。D6 は `tools/browser_tests/` の Playwright テストで確かめます。
 
 ## 12. 表面メッシュのビューア(`tools/mesh_viewer.py`)
 
@@ -635,7 +637,7 @@ python tools/mesh_viewer.py --adult [--people 64] [-o mesh.html]
   2 行以上になるときは、9 の倍数と 4 の倍数の列数を使いません。このため、左右と上下に隣り合う人は、体積と条件がどちらも違います。斜めの隣は保証しません。
 - マスの幅が 104 px 以上、高さが 72 px 以上なら、マスの上端の 16 px に体積と条件を書き、メッシュはその下に描きます。それより小さいマスでは文字を隠し、
   人を指したときに体積と条件を表示します。文字を書ける列数の縮尺が最大の 1/1.2 以上なら、そちらを選びます。スクロールせずに全員が窓に収まります。
-- 再生、停止、視点の回転(ドラッグ)ができます。
+- 再生、停止、視点の回転(ドラッグ)とリセットができます。停止中は、視点や窓の大きさが変わったときに描画します。
 - 変位は、全員の最大の成分を 32767 とする 16 ビット整数で持ちます。誤差は 1 段の半分以下です。
 
 ### 12.4 受け入れ基準
@@ -649,5 +651,7 @@ python tools/mesh_viewer.py --adult [--people 64] [-o mesh.html]
 | M5 | 36 人の全フレームの左右で、両方の格子とも、四角形が折れたり交差したりしない(隣り合う面の法線と、四角形の 2 つの三角形の法線の内積が正) |
 | M6 | 100 人の再生が、開発機のブラウザで 30 fps 以上。1440 x 900、1920 x 1080、1280 x 720 の窓でスクロールせずに収まる |
 | M7 | 9 の倍数でも 4 の倍数でもないすべての列数で、120 人までの左右と上下の隣の体積と条件が違う |
+| M8 | 1 人と 20 人の HTML をオフラインの Chromium で開き、描画、停止中の再描画の抑制、視点変更とリセット、窓のリサイズ、再開を確認する |
 
 M1 から M5 と M7 は `crates/naturust-py/tests/test_mesh_viewer.py` で確かめます。M6 は PR に測定値を書きます。
+M8 は `tools/browser_tests/` の Playwright テストで確かめます。

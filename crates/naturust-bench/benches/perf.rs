@@ -1,7 +1,7 @@
 //! The timed targets of docs/SPEC.md 8.3, read by `tools/bench_ratio.py`:
 //! `step` (P1), `vertex_map_apply` (P5) and `crowd_1000` (P6).
 
-#[path = "../examples/support/crowd.rs"]
+#[path = "../../naturust/examples/support/crowd.rs"]
 mod crowd;
 
 use std::f64::consts::PI;
