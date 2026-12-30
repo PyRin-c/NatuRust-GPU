@@ -208,7 +208,7 @@ function resize() {
     node.style.width = `${w}%`;
   });
 }
-window.addEventListener("resize", resize);
+new ResizeObserver(resize).observe(document.getElementById("stage"));
 resize();
 
 gl.enable(gl.DEPTH_TEST);
@@ -261,11 +261,11 @@ window.meshViewer = meter;
 function tick(now) {
   if (playing) {
     if (clock === null) clock = now - frame * 1000 / data.fps;
-    frame = Math.floor((now - clock) * data.fps / 1000) % data.frames;
+    frame = Math.round((now - clock) * data.fps / 1000) % data.frames;
   }
   draw();
   if (meter.since === null) meter.since = now;
-  meter.count++;
+  else meter.count++;
   if (now - meter.since >= 1000) {
     meter.fps = meter.count * 1000 / (now - meter.since);
     meter.count = 0; meter.since = now;
@@ -279,13 +279,18 @@ document.getElementById("play").onclick = () => { playing = true; };
 document.getElementById("stop").onclick = () => { playing = false; clock = null; };
 document.getElementById("reset").onclick = () => { yaw = view0.yaw; pitch = view0.pitch; };
 let drag = null;
-canvas.addEventListener("pointerdown", e => { drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); });
-for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) canvas.addEventListener(end, () => { drag = null; });
+canvas.addEventListener("pointerdown", e => {
+  if (drag) return;
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  canvas.setPointerCapture(e.pointerId);
+});
+for (const end of ["pointerup", "pointercancel", "lostpointercapture"])
+  canvas.addEventListener(end, e => { if (drag && e.pointerId === drag.id) drag = null; });
 canvas.addEventListener("pointermove", e => {
-  if (!drag) return;
-  yaw += (e.clientX - drag[0]) * 0.008;
-  pitch = Math.max(-1.4, Math.min(1.4, pitch + (e.clientY - drag[1]) * 0.008));
-  drag = [e.clientX, e.clientY];
+  if (!drag || e.pointerId !== drag.id) return;
+  yaw += (e.clientX - drag.x) * 0.008;
+  pitch = Math.max(-1.4, Math.min(1.4, pitch + (e.clientY - drag.y) * 0.008));
+  drag.x = e.clientX; drag.y = e.clientY;
 });
 </script>
 </body>

@@ -210,7 +210,7 @@ def parse_args(argv):
     args = parser.parse_args(argv)
     if not args.adult:
         parser.error("--adult is required: the model is only for adult bodies")
-    if args.output.resolve() == TEMPLATE_PATH.resolve():
+    if args.output.exists() and args.output.samefile(TEMPLATE_PATH):
         parser.error(f"--output must not replace the page template {TEMPLATE_PATH.name}")
     return args
 
