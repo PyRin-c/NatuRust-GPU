@@ -25,7 +25,8 @@ SPREAD, REACH = 0.018, 0.5
 COLUMNS = (("T1", "U1", "M1", "N1"), ("T2", "U2", "M2", "N2", "B2"), ("U3", "M3", "N3", "B3"),
            ("U4", "M4", "N4"), ("U5", "M5", "N5"))
 ROW_STEPS, COLUMN_STEPS = 24, 4
-TEMPLATE = (Path(__file__).with_name("mesh_viewer.html")).read_text(encoding="utf-8")
+TEMPLATE_PATH = Path(__file__).with_name("mesh_viewer.html")
+TEMPLATE = TEMPLATE_PATH.read_text(encoding="utf-8")
 
 
 class Surface(NamedTuple):
@@ -43,6 +44,19 @@ def person(i):
     turn, slot = divmod(i % 36, 9)
     volumes, conditions = naturust.VOLUMES_ML, naturust.CONDITIONS
     return volumes[(slot + 6) % 9], conditions[(slot + turn) % len(conditions)], i * PHASE_STEP
+
+
+def grid_columns(people):
+    """The column count nearest a square grid whose neighbours across and down differ in size and condition."""
+    crowd = [person(i)[:2] for i in range(people)]
+
+    def varied(columns):
+        pairs = [(i, i + 1) for i in range(people - 1) if (i + 1) % columns]
+        pairs += [(i, i + columns) for i in range(people - columns)]
+        return all(crowd[i][0] != crowd[j][0] and crowd[i][1] != crowd[j][1] for i, j in pairs)
+
+    square = math.ceil(math.sqrt(people))
+    return next(c for c in sorted(range(1, people + 1), key=lambda c: (abs(c - square), -c)) if varied(c))
 
 
 def pose(t):
@@ -118,8 +132,8 @@ def fold_count(surf, vertices):
     return int(crossed.sum() + down.sum() + side.sum())
 
 
-def side_frames(model, drives, arms):
-    """The surface of one side and its vertex displacement at every frame, in metres.
+def side_frames(model, drives, arms, keep=None):
+    """The surface of one side and its vertex displacement at every frame, or at the last `keep`, in metres.
 
     VertexMap blends the 19 displacements with Gaussian weights. The displacements are first solved through the
     weights at the 19 point vertices, so the surface passes exactly through every computed point.
@@ -130,20 +144,20 @@ def side_frames(model, drives, arms):
     for row, vertex in enumerate(surf.points):
         for name, w in vertex_map.weights(int(vertex)).items():
             at_points[row, naturust.POINTS.index(name)] = w
-    displacements = model.run(DT, drives, arms)
+    displacements = model.run(DT, drives, arms)[-keep if keep else 0:]
     frames = np.stack([vertex_map.apply(np.linalg.solve(at_points, d)) for d in displacements])
     return surf, frames
 
 
-def simulate(people):
+def simulate(people, keep=None):
     crowd = []
     for i in range(people):
         volume, condition, phase = person(i)
         drives, arms = person_input(phase)
         sides = {}
         for side, key in (("L", "left"), ("R", "right")):
-            surf, frames = side_frames(naturust.SwayModel(volume, condition, adult=True, side=side), drives, arms)
-            sides[key] = (surf, frames)
+            model = naturust.SwayModel(volume, condition, adult=True, side=side)
+            sides[key] = side_frames(model, drives, arms, keep)
         crowd.append((f"{volume:g} mL, {condition}", sides))
     return crowd
 
@@ -165,7 +179,8 @@ def page(crowd):
     scale = max(float(largest), 1e-9) / 32767
     first = shown[0]["left"][0]
     data = {
-        "frames": LOOP_FRAMES, "fps": FPS, "scale_m": scale, "legend_mm": nice_ceiling_mm(magnitude),
+        "frames": LOOP_FRAMES, "fps": FPS, "columns": grid_columns(len(crowd)),
+        "scale_m": scale, "legend_mm": nice_ceiling_mm(magnitude),
         "shape": list(first.shape), "points": first.points.tolist(),
         "people": [{"label": label, **{key: {"rest": encode(surf.vertices, "<f4"),
                                              "frames": encode(np.round(frames / scale), "<i2")}
@@ -195,12 +210,14 @@ def parse_args(argv):
     args = parser.parse_args(argv)
     if not args.adult:
         parser.error("--adult is required: the model is only for adult bodies")
+    if args.output.resolve() == TEMPLATE_PATH.resolve():
+        parser.error(f"--output must not replace the page template {TEMPLATE_PATH.name}")
     return args
 
 
 def main(argv=None):
     args = parse_args(argv)
-    crowd = simulate(args.people)
+    crowd = simulate(args.people, keep=LOOP_FRAMES + 1)
     seam = max(np.abs(frames[-LOOP_FRAMES - 1] - frames[-1]).max()
                for _, sides in crowd for _, frames in sides.values())
     text = page(crowd)

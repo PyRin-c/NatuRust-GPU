@@ -12,9 +12,9 @@
   button:hover { background: #26335a; }
   #status { font-variant-numeric: tabular-nums; color: #8f9bb5; }
   #stage { position: relative; flex: 1; min-height: 0; }
-  canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
   #labels { position: absolute; inset: 0; pointer-events: none; }
-  .label { position: absolute; color: #eef2fa; font-size: 12px; text-shadow: 0 0 3px #0b1020; padding: 4px 6px; white-space: nowrap; }
+  .label { position: absolute; box-sizing: border-box; overflow: hidden; color: #eef2fa; font-size: 12px; text-shadow: 0 0 3px #0b1020; padding: 4px 6px; }
   footer { padding: 6px 16px 12px; display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: flex-end; }
   #legend { width: 320px; }
   #bar { height: 12px; border-radius: 6px; }
@@ -49,6 +49,10 @@
 const data = JSON.parse(document.getElementById("data").textContent);
 const canvas = document.getElementById("view");
 const gl = canvas.getContext("webgl", { antialias: true });
+if (!gl) {
+  document.getElementById("status").textContent = "This page needs WebGL, which this browser has turned off or does not offer.";
+  throw new Error("WebGL is not available");
+}
 const [rows, columns] = data.shape;
 const vertexCount = rows * columns;
 const people = data.people.length;
@@ -90,7 +94,7 @@ function turboJs(x) {
   ].map(c => Math.round(255 * Math.min(1, Math.max(0, c))));
 }
 const stops = [];
-for (let i = 0; i <= 10; i++) stops.push(`rgb(${turboJs(i / 10).join(",")}) ${i * 10}%`);
+for (let i = 0; i <= 10; i++) stops.push(`rgb(${turboJs(i / 10).map(c => Math.round(0.82 * c)).join(",")}) ${i * 10}%`);
 document.getElementById("bar").style.background = `linear-gradient(90deg, ${stops.join(",")})`;
 document.getElementById("top").textContent = `${data.legend_mm} mm`;
 
@@ -163,7 +167,7 @@ const offsets = [0, triangles.length, triangles.length + lines.length];
 buffer(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([].concat(...elements)));
 
 let yaw = view0.yaw, pitch = view0.pitch, playing = true, frame = 0, clock = null;
-const layout = { columns: Math.ceil(Math.sqrt(people)), rows: 0 };
+const layout = { columns: data.columns, rows: 0 };
 layout.rows = Math.ceil(people / layout.columns);
 
 function multiply(a, b) {
@@ -201,6 +205,7 @@ function resize() {
   labelNodes.forEach((node, i) => {
     node.style.left = `${(i % layout.columns) * w}%`;
     node.style.top = `${Math.floor(i / layout.columns) * h}%`;
+    node.style.width = `${w}%`;
   });
 }
 window.addEventListener("resize", resize);
@@ -212,6 +217,13 @@ gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 gl.enable(gl.SCISSOR_TEST);
 gl.polygonOffset(1, 1);
 const modeUniform = un("mode"), transformUniform = un("transform"), pointUniform = un("pointSize");
+
+function bindSide(s) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, restBuffer);
+  gl.vertexAttribPointer(restAttribute, 3, gl.FLOAT, false, 0, s * vertexCount * 12);
+  gl.bindBuffer(gl.ARRAY_BUFFER, motionBuffer);
+  gl.vertexAttribPointer(motionAttribute, 3, gl.SHORT, false, 0, (s * frameValues + frame * vertexCount * 3) * 2);
+}
 
 function draw() {
   gl.clearColor(0.043, 0.063, 0.125, 1);
@@ -225,21 +237,21 @@ function draw() {
     gl.viewport(x, y, Math.round(cw), Math.round(ch));
     gl.scissor(x, y, Math.round(cw), Math.round(ch));
     for (let s = 2 * i; s < 2 * i + 2; s++) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, restBuffer);
-      gl.vertexAttribPointer(restAttribute, 3, gl.FLOAT, false, 0, s * vertexCount * 12);
-      gl.bindBuffer(gl.ARRAY_BUFFER, motionBuffer);
-      gl.vertexAttribPointer(motionAttribute, 3, gl.SHORT, false, 0, (s * frameValues + frame * vertexCount * 3) * 2);
+      bindSide(s);
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.uniform1i(modeUniform, 0);
       gl.drawElements(gl.TRIANGLES, triangles.length, gl.UNSIGNED_SHORT, 0);
       gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.uniform1i(modeUniform, 1);
       gl.drawElements(gl.LINES, lines.length, gl.UNSIGNED_SHORT, offsets[1] * 2);
-      gl.uniform1i(modeUniform, 2);
-      gl.disable(gl.DEPTH_TEST);
-      gl.drawElements(gl.POINTS, data.points.length, gl.UNSIGNED_SHORT, offsets[2] * 2);
-      gl.enable(gl.DEPTH_TEST);
     }
+    gl.disable(gl.DEPTH_TEST);
+    gl.uniform1i(modeUniform, 2);
+    for (let s = 2 * i; s < 2 * i + 2; s++) {
+      bindSide(s);
+      gl.drawElements(gl.POINTS, data.points.length, gl.UNSIGNED_SHORT, offsets[2] * 2);
+    }
+    gl.enable(gl.DEPTH_TEST);
   }
 }
 
@@ -268,7 +280,7 @@ document.getElementById("stop").onclick = () => { playing = false; clock = null;
 document.getElementById("reset").onclick = () => { yaw = view0.yaw; pitch = view0.pitch; };
 let drag = null;
 canvas.addEventListener("pointerdown", e => { drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener("pointerup", () => { drag = null; });
+for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) canvas.addEventListener(end, () => { drag = null; });
 canvas.addEventListener("pointermove", e => {
   if (!drag) return;
   yaw += (e.clientX - drag[0]) * 0.008;
