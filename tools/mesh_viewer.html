@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NatuRust surface mesh</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1020; color: #c9d2e3; font: 13px/1.45 system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { padding: 10px 16px 6px; display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
+  h1 { font-size: 16px; margin: 0; color: #eef2fa; font-weight: 600; }
+  button { background: #1b2540; color: #eef2fa; border: 1px solid #34426a; border-radius: 4px; padding: 3px 12px; font: inherit; cursor: pointer; }
+  button:hover { background: #26335a; }
+  #status { font-variant-numeric: tabular-nums; color: #8f9bb5; }
+  #stage { position: relative; flex: 1; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  #labels { position: absolute; inset: 0; pointer-events: none; }
+  #tip { position: absolute; display: none; pointer-events: none; background: #1b2540; border: 1px solid #34426a; border-radius: 4px; padding: 2px 6px; color: #eef2fa; font-size: 12px; white-space: nowrap; }
+  .label { position: absolute; white-space: nowrap; text-overflow: ellipsis; box-sizing: border-box; overflow: hidden; color: #eef2fa; font-size: 12px; line-height: 16px; text-shadow: 0 0 3px #0b1020; padding: 0 6px; }
+  footer { padding: 6px 16px 12px; display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: flex-end; }
+  #legend { width: 320px; }
+  #bar { height: 12px; border-radius: 6px; }
+  .ticks { display: flex; justify-content: space-between; color: #8f9bb5; margin-top: 2px; }
+  #note { max-width: 760px; color: #8f9bb5; margin: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>NatuRust surface mesh</h1>
+  <button id="play">Play</button>
+  <button id="stop">Stop</button>
+  <button id="reset">Reset view</button>
+  <span id="status"></span>
+</header>
+<div id="stage"><canvas id="view"></canvas><div id="labels"></div><div id="tip"></div></div>
+<footer>
+  <div id="legend">
+    <div id="bar"></div>
+    <div class="ticks"><span>0</span><span>distance from the standing position</span><span id="top"></span></div>
+  </div>
+  <p id="note">Engineering visualization of the NatuRust sway model, adult bodies only. White points: the 19 points the
+  model computes. The surface between them is an interpolation, not an FEM mesh: cubic splines through the 19
+  standing positions, moved between the points by naturust.VertexMap (Gaussian weights, __SPREAD_MM__ mm spread), solved so the
+  surface passes exactly through every computed point. It adds no detail between the points. Motion: the
+  examples/bounce.py loop (2.5 Hz bounce with a twist); each person's input is __PHASE_STEP__ frame ahead of the previous one (1 frame = 1/60 s).
+  Drag to rotate; when the cells are too small for labels, point at a person to see its size and condition.</p>
+</footer>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("data").textContent);
+const canvas = document.getElementById("view");
+const gl = canvas.getContext("webgl", { antialias: true });
+if (!gl) {
+  document.getElementById("status").textContent = "This page needs WebGL, which this browser has turned off or does not offer.";
+  throw new Error("WebGL is not available");
+}
+const [rows, columns] = data.shape;
+const vertexCount = rows * columns;
+const people = data.people.length;
+
+function bytes(b64) {
+  const text = atob(b64);
+  const out = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
+  return out.buffer;
+}
+
+const sides = [];
+data.people.forEach(p => { sides.push(p.left, p.right); });
+const rest = new Float32Array(sides.length * vertexCount * 3);
+const frameValues = vertexCount * 3 * data.frames;
+const motion = new Int16Array(sides.length * frameValues);
+sides.forEach((s, k) => {
+  rest.set(new Float32Array(bytes(s.rest)), k * vertexCount * 3);
+  motion.set(new Int16Array(bytes(s.frames)), k * frameValues);
+});
+
+let low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+for (let i = 0; i < rest.length; i += 3)
+  for (let a = 0; a < 3; a++) { low[a] = Math.min(low[a], rest[i + a]); high[a] = Math.max(high[a], rest[i + a]); }
+const centre = low.map((l, a) => (l + high[a]) / 2);
+const radius = Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) / 2 + 0.03;
+const halfWidth = Math.max(high[0] - low[0], high[2] - low[2]) / 2 + 0.01;
+const halfHeight = Math.max(high[1] - low[1], high[2] - low[2]) / 2 + 0.01;
+const view0 = { yaw: 0, pitch: 0.3 };
+
+function turboJs(x) {
+  x = Math.min(1, Math.max(0, x));
+  const v = [1, x, x * x, x * x * x], w = [v[2] * v[2], v[3] * v[2]];
+  const dot = (a, b) => a.reduce((s, q, i) => s + q * b[i], 0);
+  return [
+    dot(v, [0.13572138, 4.61539260, -42.66032258, 132.13108234]) + dot(w, [-152.94239396, 59.28637943]),
+    dot(v, [0.09140261, 2.19418839, 4.84296658, -14.18503333]) + dot(w, [4.27729857, 2.82956604]),
+    dot(v, [0.10667330, 12.64194608, -60.58204836, 110.36276771]) + dot(w, [-89.90310912, 27.34824973]),
+  ].map(c => Math.round(255 * Math.min(1, Math.max(0, c))));
+}
+const stops = [];
+for (let i = 0; i <= 10; i++) stops.push(`rgb(${turboJs(i / 10).map(c => Math.round(0.82 * c)).join(",")}) ${i * 10}%`);
+document.getElementById("bar").style.background = `linear-gradient(90deg, ${stops.join(",")})`;
+document.getElementById("top").textContent = `${data.legend_mm} mm`;
+
+const vertexSource = `
+attribute vec3 rest; attribute vec3 motion;
+uniform mat4 transform; uniform float scale; uniform float pointSize;
+varying float magnitude;
+void main() {
+  vec3 d = motion * scale;
+  magnitude = length(d);
+  gl_Position = transform * vec4(rest + d, 1.0);
+  gl_PointSize = pointSize;
+}`;
+const fragmentSource = `
+precision mediump float;
+varying float magnitude;
+uniform float legend; uniform int mode;
+vec3 turbo(float x) {
+  x = clamp(x, 0.0, 1.0);
+  vec4 v4 = vec4(1.0, x, x * x, x * x * x); vec2 v2 = v4.zw * v4.z;
+  return vec3(
+    dot(v4, vec4(0.13572138, 4.61539260, -42.66032258, 132.13108234)) + dot(v2, vec2(-152.94239396, 59.28637943)),
+    dot(v4, vec4(0.09140261, 2.19418839, 4.84296658, -14.18503333)) + dot(v2, vec2(4.27729857, 2.82956604)),
+    dot(v4, vec4(0.10667330, 12.64194608, -60.58204836, 110.36276771)) + dot(v2, vec2(-89.90310912, 27.34824973)));
+}
+void main() {
+  if (mode == 0) { gl_FragColor = vec4(0.82 * turbo(magnitude / legend), 1.0); return; }
+  if (mode == 1) { gl_FragColor = vec4(0.88, 0.91, 0.97, 0.55); return; }
+  vec2 p = gl_PointCoord - 0.5; float r = length(p);
+  if (r > 0.5) discard;
+  gl_FragColor = r > 0.34 ? vec4(0.04, 0.06, 0.12, 1.0) : vec4(1.0);
+}`;
+
+function shader(type, source) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, source); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const program = gl.createProgram();
+gl.attachShader(program, shader(gl.VERTEX_SHADER, vertexSource));
+gl.attachShader(program, shader(gl.FRAGMENT_SHADER, fragmentSource));
+gl.linkProgram(program);
+gl.useProgram(program);
+const at = name => gl.getAttribLocation(program, name);
+const un = name => gl.getUniformLocation(program, name);
+const restAttribute = at("rest"), motionAttribute = at("motion");
+gl.enableVertexAttribArray(restAttribute);
+gl.enableVertexAttribArray(motionAttribute);
+gl.uniform1f(un("scale"), data.scale_m);
+gl.uniform1f(un("legend"), data.legend_mm / 1000);
+
+function buffer(target, array) {
+  const b = gl.createBuffer();
+  gl.bindBuffer(target, b); gl.bufferData(target, array, gl.STATIC_DRAW);
+  return b;
+}
+const restBuffer = buffer(gl.ARRAY_BUFFER, rest);
+const motionBuffer = buffer(gl.ARRAY_BUFFER, motion);
+const triangles = [], lines = [];
+for (let r = 0; r < rows; r++)
+  for (let c = 0; c < columns; c++) {
+    const v = r * columns + c;
+    if (c + 1 < columns) lines.push(v, v + 1);
+    if (r + 1 < rows) lines.push(v, v + columns);
+    if (r + 1 < rows && c + 1 < columns) triangles.push(v, v + columns, v + columns + 1, v, v + columns + 1, v + 1);
+  }
+const elements = [triangles, lines, data.points];
+const offsets = [0, triangles.length, triangles.length + lines.length];
+buffer(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([].concat(...elements)));
+
+let yaw = view0.yaw, pitch = view0.pitch, playing = true, frame = 0, clock = null;
+const LABEL_PX = 16, LABEL_MIN = { width: 104, height: 72 }, LABEL_PREFERENCE = 1.2;
+const layout = { columns: 1, rows: 1, labelled: true, band: 0 };
+window.meshLayout = layout;
+
+function chooseLayout(width, height) {
+  let best = null;
+  for (let c = 1; c <= people; c++) {
+    if (c < people && data.avoid_column_multiples.some(m => c % m === 0)) continue;
+    const r = Math.ceil(people / c), cw = width / c, ch = height / r;
+    const labelled = cw >= LABEL_MIN.width && ch >= LABEL_MIN.height;
+    const meshHeight = ch - (labelled ? LABEL_PX : 0);
+    const scale = Math.min(cw / halfWidth, meshHeight / halfHeight);
+    const score = scale * (labelled ? LABEL_PREFERENCE : 1);
+    if (!best || score > best.score) best = { columns: c, rows: r, labelled, scale, score };
+  }
+  return best;
+}
+
+function multiply(a, b) {
+  const out = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++)
+    for (let k = 0; k < 4; k++) out[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+  return out;
+}
+function transform(aspect) {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const move = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -centre[0], -centre[1], -centre[2], 1]);
+  const turn = new Float32Array([cy, 0, -sy, 0, 0, 1, 0, 0, sy, 0, cy, 0, 0, 0, 0, 1]);
+  const tilt = new Float32Array([1, 0, 0, 0, 0, cp, sp, 0, 0, -sp, cp, 0, 0, 0, 0, 1]);
+  const distance = 6 * radius, near = distance - radius, far = distance + radius;
+  const f = 0.92 * Math.min(distance / halfHeight, distance * aspect / halfWidth);
+  const view = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -distance, 1]);
+  const project = new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1,
+                                    0, 0, 2 * far * near / (near - far), 0]);
+  return multiply(project, multiply(view, multiply(tilt, multiply(turn, move))));
+}
+
+const labels = document.getElementById("labels");
+const tip = document.getElementById("tip");
+const labelNodes = data.people.map(p => {
+  const node = document.createElement("div");
+  node.className = "label"; node.textContent = p.label;
+  labels.appendChild(node);
+  return node;
+});
+
+function resize() {
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(canvas.clientWidth * ratio);
+  canvas.height = Math.round(canvas.clientHeight * ratio);
+  const chosen = chooseLayout(canvas.clientWidth, canvas.clientHeight);
+  Object.assign(layout, chosen, { band: chosen.labelled ? LABEL_PX * ratio : 0 });
+  tip.style.display = "none";
+  const w = 100 / layout.columns, h = 100 / layout.rows;
+  labelNodes.forEach((node, i) => {
+    node.style.display = layout.labelled ? "" : "none";
+    node.style.left = `${(i % layout.columns) * w}%`;
+    node.style.top = `${Math.floor(i / layout.columns) * h}%`;
+    node.style.width = `${w}%`;
+  });
+}
+new ResizeObserver(resize).observe(document.getElementById("stage"));
+resize();
+
+gl.enable(gl.DEPTH_TEST);
+gl.enable(gl.BLEND);
+gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+gl.enable(gl.SCISSOR_TEST);
+gl.polygonOffset(1, 1);
+const modeUniform = un("mode"), transformUniform = un("transform"), pointUniform = un("pointSize");
+
+function bindSide(s) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, restBuffer);
+  gl.vertexAttribPointer(restAttribute, 3, gl.FLOAT, false, 0, s * vertexCount * 12);
+  gl.bindBuffer(gl.ARRAY_BUFFER, motionBuffer);
+  gl.vertexAttribPointer(motionAttribute, 3, gl.SHORT, false, 0, (s * frameValues + frame * vertexCount * 3) * 2);
+}
+
+function draw() {
+  gl.clearColor(0.043, 0.063, 0.125, 1);
+  gl.scissor(0, 0, canvas.width, canvas.height);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const cw = canvas.width / layout.columns, ch = canvas.height / layout.rows, mh = ch - layout.band;
+  gl.uniformMatrix4fv(transformUniform, false, transform(cw / mh));
+  gl.uniform1f(pointUniform, Math.max(3, Math.min(9, mh / 40)));
+  for (let i = 0; i < people; i++) {
+    const x = Math.round((i % layout.columns) * cw), y = Math.round(canvas.height - (Math.floor(i / layout.columns) + 1) * ch);
+    gl.viewport(x, y, Math.round(cw), Math.round(mh));
+    gl.scissor(x, y, Math.round(cw), Math.round(mh));
+    for (let s = 2 * i; s < 2 * i + 2; s++) {
+      bindSide(s);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.uniform1i(modeUniform, 0);
+      gl.drawElements(gl.TRIANGLES, triangles.length, gl.UNSIGNED_SHORT, 0);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.uniform1i(modeUniform, 1);
+      gl.drawElements(gl.LINES, lines.length, gl.UNSIGNED_SHORT, offsets[1] * 2);
+    }
+    gl.disable(gl.DEPTH_TEST);
+    gl.uniform1i(modeUniform, 2);
+    for (let s = 2 * i; s < 2 * i + 2; s++) {
+      bindSide(s);
+      gl.drawElements(gl.POINTS, data.points.length, gl.UNSIGNED_SHORT, offsets[2] * 2);
+    }
+    gl.enable(gl.DEPTH_TEST);
+  }
+}
+
+const status = document.getElementById("status");
+const meter = { fps: 0, count: 0, since: null };
+window.meshViewer = meter;
+function tick(now) {
+  if (playing) {
+    if (clock === null) clock = now - frame * 1000 / data.fps;
+    frame = Math.round((now - clock) * data.fps / 1000) % data.frames;
+  }
+  draw();
+  if (meter.since === null) meter.since = now;
+  else meter.count++;
+  if (now - meter.since >= 1000) {
+    meter.fps = meter.count * 1000 / (now - meter.since);
+    meter.count = 0; meter.since = now;
+  }
+  status.textContent = `${people} ${people === 1 ? "person" : "people"} · frame ${frame + 1}/${data.frames} · ${meter.fps.toFixed(0)} fps drawn`;
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+document.getElementById("play").onclick = () => { playing = true; };
+document.getElementById("stop").onclick = () => { playing = false; clock = null; };
+document.getElementById("reset").onclick = () => { yaw = view0.yaw; pitch = view0.pitch; };
+let drag = null;
+canvas.addEventListener("pointerdown", e => {
+  if (drag) return;
+  tip.style.display = "none";
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  canvas.setPointerCapture(e.pointerId);
+});
+for (const end of ["pointerup", "pointercancel", "lostpointercapture"])
+  canvas.addEventListener(end, e => { if (drag && e.pointerId === drag.id) drag = null; });
+canvas.addEventListener("pointerleave", () => { tip.style.display = "none"; });
+canvas.addEventListener("pointermove", e => {
+  if (!layout.labelled && !drag) {
+    const box = canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
+    const i = Math.floor(y / (box.height / layout.rows)) * layout.columns + Math.floor(x / (box.width / layout.columns));
+    tip.style.display = i < people ? "block" : "none";
+    if (i < people) {
+      tip.textContent = data.people[i].label;
+      tip.style.left = `${Math.min(x + 12, box.width - 140)}px`;
+      tip.style.top = `${y + 12}px`;
+    }
+  }
+  if (!drag || e.pointerId !== drag.id) return;
+  yaw += (e.clientX - drag.x) * 0.008;
+  pitch = Math.max(-1.4, Math.min(1.4, pitch + (e.clientY - drag.y) * 0.008));
+  drag.x = e.clientX; drag.y = e.clientY;
+});
+</script>
+</body>
+</html>
