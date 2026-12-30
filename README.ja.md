@@ -11,9 +11,9 @@ NatuRustは、るーさんの [NatuPy](https://github.com/mino-minomushi/NatuPy)
 
 [English](README.md) · **[NatuRustの使い方](docs/RUST.ja.md)** · [モデルの使い方（座標と骨）](docs/USAGE.ja.md) · [式の説明（英語）](docs/MODEL.md) · **[論文（PDF）](paper/NatuPy_paper_ja.pdf)**（[英語版](paper/NatuPy_paper_en.pdf)）
 
-![サイズとブラの条件が違う50人が同時に動く様子。tools/mesh_viewer.py で描画](docs/viewer.gif)
+![成人モデル100人分の左右200メッシュが10×10のグリッドで同時に動く様子](docs/naturust-100-people.gif)
 
-*サイズ、条件、動きの位相が違う50人を `tools/mesh_viewer.py` で描いたものです。19点の間の面は補間で、FEMのメッシュではありません。*
+*100人のモデルは、サイズ、装着条件、動きの位相が異なります。各メッシュの表面は、計算した19点をもとに補間しています。*
 
 - **式と係数はNatuPyと同じで、約200倍速い。** 結果は1e-9 mm以内で一致します
 - 片側100 mLから**最大984.55 mL**までの9サイズ × 4条件（`none` なし、`bra` ブラ、`sports` スポブラ、`bikini` ビキニ）
