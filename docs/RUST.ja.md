@@ -194,7 +194,7 @@ cargo run --release -p naturust --example crowd -- --adult --find-max --threads 
 終了コード 1 で終わります。
 
 ```bash
-cargo bench -p naturust --bench perf
+cargo bench -p naturust-bench --bench perf
 python tools/bench_ratio.py --reference
 ```
 

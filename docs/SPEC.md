@@ -462,7 +462,7 @@ N2、N5、V1、V2 は `crates/naturust-py/tests/` の Python のテストで、`
 | C1 | `tools/with_naturust.py` で `natupy` を差し替え、`tests/test_model.py` を変更せずに全件成功 |
 | C2 | 同じ方法で `validation/validate.py --check` が成功 |
 | C3 | Rust の CLI と `python -m natupy` の出力が、`validation/run_unseen.csv` と `dance.csv` で 7 章の条件どおりに一致。`.9g` の書式は、Python で作った 10,000 個以上の値と文字列の組でも確かめる |
-| C4 | CPython 3.9 と 3.13 で、同じ wheel が C1 に成功 |
+| C4 | Linux では CPython 3.9、3.13、3.14、Windows では CPython 3.13、3.14 で、OS ごとに同じ配布用 wheel がバインディングのテストと C1、C2、NumPy なしでの C6 に成功 |
 | C5 | 5.3 節の表の各行と 9 章の各行を、1 つ以上のテストで確かめる。`run` は、途中のフレームが不正なとき、状態も `out` も変わらないことを含む |
 | C6 | `copy.copy` と `copy.deepcopy` の独立、計算中の別スレッドからの利用が `RuntimeError` になること、NumPy のない環境で `import naturust` と `step()` が動き、`run()` と `VertexMap` が `ImportError` になることを確かめる |
 | C7 | Rust の CLI で、BOM 付きの標準入力、長さ 0 の行、長い行、短い行、増えない `t`、NaN になる入力、開けない出力先、閉じたパイプを確かめる。計算に失敗したとき、既存の出力ファイルが変わらないことを含む |
@@ -501,8 +501,9 @@ CI の機械は時間が揺れるので、CI では大きな後退だけを検�
 - CI は Linux x86-64、macOS arm64、Windows x86-64 でテストします。Python 3.9 のジョブは `ubuntu-24.04` を使います。
   GitHub の macOS ランナーが割り当てられないため、当面は macOS を CI から外し、マージの前に macOS の実機で確認します（Issue #34 で戻します）。
 - MSRV は `cargo +1.85 build --locked -p naturust -p naturust-cli` で確かめます。
-- `cargo package --workspace --exclude naturust-py` が成功します。wheel に、ライセンスの 2 ファイルが入っています。
-- 既存の Python の CI とルートの `tests/` を変えません。`naturust` の Python のテストは、別のジョブで実行します。
+- `cargo package -p naturust -p naturust-cli` が成功します。wheel に、ライセンスの 2 ファイルが入っています。
+- チェックアウトの外に作った仮想環境に sdist をインストールし、`import naturust` と `SwayModel.step()` が成功します。
+- 参照実装の Python CI は独立して実行します。`naturust` の Python のテストは配布用 wheel のジョブで実行します。
 - `cargo llvm-cov -p naturust --fail-under-lines 80` が成功します。
 - `test_violent_input_stays_bounded` と同じ入力で、全ケースの出力が有限かつ 0.3 m 未満です。
 

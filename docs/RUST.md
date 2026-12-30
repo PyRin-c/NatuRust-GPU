@@ -203,7 +203,7 @@ To measure on your machine, use Python 3.11, the version that SPEC.md 8.3 compar
 exits with code 1 on any other version:
 
 ```bash
-cargo bench -p naturust --bench perf
+cargo bench -p naturust-bench --bench perf
 python tools/bench_ratio.py --reference
 ```
 

@@ -56,50 +56,6 @@ jobs:
           test "$status" -eq 2
       - run: cargo doc --locked --workspace --no-deps
 
-  python:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04  # newer images do not offer Python 3.9
-            interpreters: python3.9 python3.13
-          - os: windows-latest
-            interpreters: python
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - if: matrix.os == 'ubuntu-24.04'
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.9"
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: python -m pip install "maturin>=1.9.4,<2"
-      - run: maturin build --release --locked -m crates/naturust-py/Cargo.toml -o dist
-      - name: Without NumPy, naturust imports and steps (C6), then the numpy extra and mypy for the rest
-        run: |
-          for py in ${{ matrix.interpreters }}; do
-            "$py" -m pip install pytest dist/naturust-*.whl
-            if "$py" -c "import numpy" 2>/dev/null; then echo "NumPy must not be installed for this test"; exit 1; fi
-            "$py" -m pytest crates/naturust-py/tests/test_without_numpy.py
-            "$py" -m pip install "$(ls dist/naturust-*.whl)[numpy]" mypy
-          done
-      - name: One wheel on each Python against natupy (N2, N5), then C1 and C2
-        run: |
-          for py in ${{ matrix.interpreters }}; do
-            "$py" -m pip install pytest dist/naturust-*.whl
-            "$py" -m pytest crates/naturust-py/tests
-            "$py" tools/with_naturust.py -m pytest -p no:cacheprovider tests/test_model.py
-            "$py" tools/with_naturust.py validation/validate.py --check
-          done
-
   cli-matches-natupy:
     timeout-minutes: 30
     strategy:
@@ -132,7 +88,7 @@ jobs:
       - run: python -m pip install "maturin>=1.9.4,<2"
       - run: maturin build --release --locked -m crates/naturust-py/Cargo.toml -o dist
       - run: python -m pip install "$(ls dist/naturust-*.whl)[numpy]"
-      - run: cargo bench --locked -p naturust --bench perf
+      - run: cargo bench --locked -p naturust-bench --bench perf
       - name: Speed against the reference with the CI limits of SPEC 8.3
         run: python tools/bench_ratio.py
 
