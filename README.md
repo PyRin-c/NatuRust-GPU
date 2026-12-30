@@ -13,10 +13,9 @@ Give it the motion of the thorax; it returns the displacement of 19 points on th
 
 [日本語の説明](README.ja.md) · **[How to use NatuRust](docs/RUST.md)** · [Model usage: axes and bones](docs/USAGE.md) · [Equations](docs/MODEL.md) · **[Paper (PDF)](paper/NatuPy_paper_en.pdf)** ([Japanese](paper/NatuPy_paper_ja.pdf))
 
-![50 people with different sizes and bra conditions moving at once, drawn by tools/mesh_viewer.py](docs/viewer.gif)
+![100 adult models moving at once in a 10-by-10 grid, with 200 breast surface meshes](docs/naturust-100-people.gif)
 
-*50 people with different sizes, conditions and motion phases, drawn by `tools/mesh_viewer.py`. The surface between the
-19 points is an interpolation, not an FEM mesh.*
+*The 100 models vary in size, support condition, and motion phase. Each surface is interpolated from 19 computed points.*
 
 - **Same equations and coefficients as NatuPy, about 200 times faster.** The results agree within 1e-9 mm
 - 9 sizes from 100 mL to **984.55 mL per breast (the largest size)** x 4 conditions (`none`, `bra`, `sports`, `bikini`)
