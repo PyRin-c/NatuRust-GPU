@@ -2,6 +2,7 @@
 import base64
 import importlib.util
 import json
+import math
 import re
 import subprocess
 import sys
@@ -140,3 +141,29 @@ def test_no_quad_folds_or_crosses_in_any_frame_of_36_people():
     folded = [(label, key, k) for label, sides in viewer.simulate(36) for key, (surf, frames) in sides.items()
               for k, f in enumerate(frames) if viewer.fold_count(surf, surf.vertices + f)]
     assert folded == []
+
+
+def test_grid_neighbours_across_and_down_differ_in_size_and_condition():
+    for n in range(1, viewer.MAX_PEOPLE + 1):
+        columns = viewer.grid_columns(n)
+        assert abs(columns - math.ceil(math.sqrt(n))) <= 2, n
+        crowd = [viewer.person(i)[:2] for i in range(n)]
+        for i in range(n):
+            neighbours = ([i + 1] if (i + 1) % columns and i + 1 < n else []) + ([i + columns] if i + columns < n else [])
+            for j in neighbours:
+                assert crowd[i][0] != crowd[j][0] and crowd[i][1] != crowd[j][1], (n, i, j)
+
+
+def test_page_lays_people_out_in_the_checked_grid(tmp_path):
+    done, out = run(tmp_path, "--adult", "--people", "16")
+    assert done.returncode == 0, done.stderr
+    assert page_data(out.read_text(encoding="utf-8"))["columns"] == viewer.grid_columns(16)
+
+
+def test_output_cannot_overwrite_the_page_template(tmp_path):
+    template = TOOL.with_name("mesh_viewer.html")
+    before = template.read_bytes()
+    done = subprocess.run([sys.executable, str(TOOL), "--adult", "-o", "mesh_viewer.html"], capture_output=True,
+                          text=True, cwd=TOOL.parent)
+    assert done.returncode == 2
+    assert template.read_bytes() == before
