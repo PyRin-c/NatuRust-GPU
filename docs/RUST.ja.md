@@ -182,7 +182,7 @@ cargo run --release -p naturust --example crowd -- --adult --find-max --threads 
 |---|---|---|
 | 1 ステップ、400 mL `none`、60 Hz | 663 µs | Rust から 2.95 µs（225 倍）、Python の `step()` で 5.33 µs、`run()` で 1 コマあたり 3.24 µs |
 | 群衆の 1 人（2 モデル）、1 コマあたり | 1.36 ms | 6.19 µs（約 220 倍） |
-| 60 fps の 1 コマ（16.7 ms）に収まる人数 | 約 12 人 | 1 スレッドで約 2,560 人。8 スレッドで 10,240 人と 11,264 人（2 回） |
+| 60 fps の 1 コマ（16.7 ms）に収まる人数 | 約 12 人 | 1 スレッドで約 2,560 人。8 スレッドで 8,960〜11,264 人（3 回） |
 | `VertexMap::apply`、10,000 頂点、回転あり | | 108 µs |
 
 - 1 ステップ：`synthetic()` の 160 個の入力での 7 回の中央値。`tools/bench_ratio.py` の出力です。Rust の値は criterion の中央値です。
@@ -190,7 +190,8 @@ cargo run --release -p naturust --example crowd -- --adult --find-max --threads 
   1 スレッド（1 コマの中央値 6.19 ms）です。群衆は 36 のサイズと条件を順にくり返します。
 - 同じデモで、Python から呼んだ `naturust` の `step()` は、200 人の 1 コマに 2.53 ms かかりました。
 
-自分の機械で測るには、次を実行します。
+自分の機械で測るには、Python 3.11 で次を実行します。SPEC.md の 8.3 節が比べる版です。`tools/bench_ratio.py` は、ほかの版では
+終了コード 1 で終わります。
 
 ```bash
 cargo bench -p naturust --bench perf

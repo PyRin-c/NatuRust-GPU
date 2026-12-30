@@ -189,7 +189,7 @@ other programs running (load average about 2.5).
 |---|---|---|
 | One step, 400 mL `none`, 60 Hz | 663 µs | 2.95 µs from Rust (225 times faster), 5.33 µs with `step()` from Python, 3.24 µs per frame with `run()` |
 | One person (two models) per frame, in the crowd | 1.36 ms | 6.19 µs (about 220 times faster) |
-| People in one 60 fps frame (16.7 ms) | about 12 | about 2,560 on 1 thread; 10,240 and 11,264 in two runs on 8 threads |
+| People in one 60 fps frame (16.7 ms) | about 12 | about 2,560 on 1 thread; 8,960 to 11,264 in three runs on 8 threads |
 | `VertexMap::apply`, 10,000 vertices, with rotation | | 108 µs |
 
 - One step: median of 7 runs over 160 inputs of `synthetic()`, from `tools/bench_ratio.py`. The Rust time is criterion's
@@ -199,7 +199,8 @@ other programs running (load average about 2.5).
   conditions.
 - In the same demo, `naturust`'s `step()` called from Python took 2.53 ms per frame for the 200 people.
 
-To measure on your machine:
+To measure on your machine, use Python 3.11, the version that SPEC.md 8.3 compares with. `tools/bench_ratio.py`
+exits with code 1 on any other version:
 
 ```bash
 cargo bench -p naturust --bench perf
