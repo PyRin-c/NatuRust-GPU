@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NatuRust-GPU — RTX 5080 並列物理シミュレータ &amp; ベンチマーク GUI</title>
+<title>NatuRust-GPU — RTX 5080 並列物理シミュレータ &amp; ギャラリー GUI</title>
 <style>
   :root {
     color-scheme: dark;
@@ -31,24 +31,9 @@
     accent-color: var(--accent);
   }
   @supports not (accent-color: auto) {
-    input[type="range"] {
-      -webkit-appearance: none;
-      appearance: none;
-      background: transparent;
-    }
-    input[type="range"]::-webkit-slider-runnable-track {
-      height: 6px;
-      background: #253456;
-      border-radius: 3px;
-    }
-    input[type="range"]::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      width: 14px;
-      height: 14px;
-      border-radius: 50%;
-      background: var(--accent);
-      margin-top: -4px;
-    }
+    input[type="range"] { -webkit-appearance: none; appearance: none; background: transparent; }
+    input[type="range"]::-webkit-slider-runnable-track { height: 6px; background: #253456; border-radius: 3px; }
+    input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); margin-top: -4px; }
   }
   header {
     display: flex;
@@ -60,17 +45,8 @@
     background: var(--panel);
     border-bottom: 1px solid var(--border);
   }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .brand h1 {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.02em; }
   .badge {
     font-size: 11px;
     padding: 2px 8px;
@@ -82,38 +58,19 @@
   }
   .badge.ok { border-color: #166534; color: #86efac; background: #052e16; }
   .badge.warn { border-color: #854d0e; color: #fde047; background: #422006; }
-  .vram-bar-wrap {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-variant-numeric: tabular-nums;
-  }
-  .vram-meter {
-    width: 150px;
-    height: 10px;
-    background: #1e293b;
-    border-radius: 5px;
-    overflow: hidden;
-    border: 1px solid var(--border);
-  }
-  .vram-fill {
-    height: 100%;
-    width: 0%;
-    background: linear-gradient(90deg, var(--accent-2), var(--warn), var(--danger));
-    transition: width 0.25s ease;
-  }
+  .vram-bar-wrap { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+  .vram-meter { width: 150px; height: 10px; background: #1e293b; border-radius: 5px; overflow: hidden; border: 1px solid var(--border); }
+  .vram-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent-2), var(--warn), var(--danger)); transition: width 0.25s ease; }
 
   main {
     display: grid;
-    grid-template-columns: 330px 1fr;
+    grid-template-columns: 320px 1fr;
     gap: 14px;
-    padding: 14px 18px 20px;
-    max-width: 1800px;
+    padding: 14px 18px 24px;
+    max-width: 1920px;
     margin: 0 auto;
   }
-  @media (max-width: 1050px) {
-    main { grid-template-columns: 1fr; }
-  }
+  @media (max-width: 1050px) { main { grid-template-columns: 1fr; } }
   .card {
     background: var(--panel);
     border: 1px solid var(--border);
@@ -125,34 +82,18 @@
     font-size: 13px;
     font-weight: 700;
     color: #cbd5e1;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.03em;
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
   }
-  .sidebar {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-  .field {
-    margin-bottom: 10px;
-  }
-  .field label {
-    display: flex;
-    justify-content: space-between;
-    font-size: 12px;
-    color: var(--muted);
-    margin-bottom: 4px;
-  }
-  .field label strong {
-    color: var(--text);
-    font-variant-numeric: tabular-nums;
-  }
-  select, input[type="number"], input[type="range"] {
-    width: 100%;
-  }
+  .sidebar { display: flex; flex-direction: column; gap: 12px; }
+  .field { margin-bottom: 10px; }
+  .field label { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field label strong { color: var(--text); font-variant-numeric: tabular-nums; }
+  select, input[type="number"], input[type="range"] { width: 100%; }
   select, input[type="number"] {
     background: var(--panel-2);
     color: var(--text);
@@ -161,12 +102,7 @@
     padding: 6px 8px;
     font: inherit;
   }
-  .preset-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 5px;
-    margin-top: 6px;
-  }
+  .preset-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 6px; }
   button {
     background: var(--panel-2);
     color: var(--text);
@@ -178,89 +114,116 @@
     cursor: pointer;
     transition: background 0.15s ease, border-color 0.15s ease;
   }
-  button:hover:not(:disabled) {
-    background: #233356;
-    border-color: #3b558a;
-  }
-  button:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-  button.primary {
-    background: #0284c7;
-    border-color: #38bdf8;
-    color: #fff;
-  }
+  button:hover:not(:disabled) { background: #233356; border-color: #3b558a; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
   button.primary:hover:not(:disabled) { background: #0369a1; }
-  button.success {
-    background: #047857;
-    border-color: #34d399;
-    color: #fff;
-  }
+  button.success { background: #047857; border-color: #34d399; color: #fff; }
   button.success:hover:not(:disabled) { background: #065f46; }
-  button.danger {
-    background: #7f1d1d;
-    border-color: #ef4444;
-    color: #fee2e2;
-  }
+  button.danger { background: #7f1d1d; border-color: #ef4444; color: #fee2e2; }
   button.danger:hover:not(:disabled) { background: #991b1b; }
-  button.small { padding: 4px 6px; font-size: 11px; }
-  .btn-row {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    margin-top: 8px;
-  }
+  button.small { padding: 4px 7px; font-size: 11px; }
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 
-  .content {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    min-width: 0;
-  }
-  .kpi-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 10px;
-  }
-  .kpi {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 10px 12px;
-  }
+  .content { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
   .kpi .k-label { font-size: 11px; color: var(--muted); }
-  .kpi .k-val {
-    font-size: 20px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    margin-top: 2px;
-  }
+  .kpi .k-val { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
   .kpi .k-sub { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-  .viz-grid {
+  /* Scrollable multi-tile 3D breast gallery */
+  .gallery-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .gallery-toolbar select,
+  .gallery-toolbar input[type="number"] {
+    width: auto;
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+  .gallery-scroll {
+    max-height: 540px;
+    overflow-y: auto;
+    padding: 4px;
+    background: #060a15;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .gallery-grid {
     display: grid;
-    grid-template-columns: 1.25fr 1fr;
-    gap: 14px;
+    grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+    gap: 8px;
   }
-  @media (max-width: 1280px) {
-    .viz-grid { grid-template-columns: 1fr; }
+  .tile {
+    background: #0b1326;
+    border: 1px solid #1e2d4d;
+    border-radius: 8px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: border-color 0.15s ease, transform 0.1s ease;
+    display: flex;
+    flex-direction: column;
   }
+  .tile:hover { border-color: #38bdf8; }
+  .tile.selected {
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 1px #38bdf8, 0 0 12px rgba(56, 189, 248, 0.25);
+  }
+  .tile-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 7px;
+    font-size: 11px;
+    background: #101b33;
+    border-bottom: 1px solid #1b2844;
+    font-variant-numeric: tabular-nums;
+  }
+  .tile-head .tid { color: #94a3b8; font-weight: 700; }
+  .tile-head .tspec { color: #e2e8f0; }
+  .tile-canvas {
+    width: 100%;
+    height: 122px;
+    display: block;
+    background: #050914;
+  }
+  .tile-foot {
+    display: flex;
+    justify-content: space-between;
+    padding: 3px 7px;
+    font-size: 10px;
+    color: #93c5fd;
+    background: #0d162b;
+    border-top: 1px solid #18233d;
+    font-variant-numeric: tabular-nums;
+  }
+  .gallery-empty {
+    padding: 48px 16px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .viz-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; }
+  @media (max-width: 1280px) { .viz-grid { grid-template-columns: 1fr; } }
   .canvas-box {
     position: relative;
-    height: 360px;
+    height: 310px;
     background: #050914;
     border: 1px solid var(--border);
     border-radius: 8px;
     overflow: hidden;
     content-visibility: auto;
-    contain-intrinsic-size: auto none auto 360px;
+    contain-intrinsic-size: auto none auto 310px;
   }
-  .canvas-box canvas {
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
+  .canvas-box canvas { width: 100%; height: 100%; display: block; }
   .canvas-overlay {
     position: absolute;
     left: 10px;
@@ -273,43 +236,14 @@
     pointer-events: none;
     font-variant-numeric: tabular-nums;
   }
-  .chart-box {
-    position: relative;
-    height: 260px;
-    background: #050914;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    overflow: hidden;
-  }
+  .chart-box { position: relative; height: 260px; background: #050914; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
   .chart-box canvas { width: 100%; height: 100%; display: block; }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    margin-top: 10px;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-  }
-  th, td {
-    padding: 6px 8px;
-    border-bottom: 1px solid var(--border);
-    text-align: right;
-  }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: right; }
   th:first-child, td:first-child { text-align: left; }
   th { color: var(--muted); font-weight: 600; }
-  .dot {
-    display: inline-block;
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    margin-right: 6px;
-  }
-  .legend-row {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    font-size: 11px;
-    color: var(--muted);
-  }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+  .legend-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 11px; color: var(--muted); }
   #log {
     font-family: ui-monospace, Consolas, monospace;
     font-size: 11px;
@@ -355,7 +289,7 @@
         <label for="peopleInput">同時シミュレーション人数 <strong id="modelsLabel">20,000 モデル</strong></label>
         <input type="number" id="peopleInput" min="1" max="500000" step="100" value="10000">
         <div class="preset-grid">
-          <button type="button" class="small" data-people="64">64人</button>
+          <button type="button" class="small" data-people="36">36人</button>
           <button type="button" class="small" data-people="1000">1千人</button>
           <button type="button" class="small" data-people="10000">1万人</button>
           <button type="button" class="small" data-people="25000">2.5万人</button>
@@ -392,7 +326,7 @@
       </div>
       <div class="btn-row">
         <button type="button" class="danger" id="btnRelease">VRAM 解放</button>
-        <button type="button" id="btnResetView">3D 視点リセット</button>
+        <button type="button" id="btnResetView">視点リセット</button>
       </div>
     </section>
 
@@ -414,7 +348,7 @@
 
     <section class="card">
       <h2>ログ</h2>
-      <div id="log" role="log" aria-live="polite">準備完了。VRAM に空きができたら「初期化＆開始」または「自動スケーリング計測」を押してください。</div>
+      <div id="log" role="log" aria-live="polite">準備完了。「初期化＆開始」を押すと、全モデルの GPU 演算と横並びスクロールギャラリーが始まります。</div>
     </section>
   </aside>
 
@@ -442,26 +376,62 @@
       </div>
     </div>
 
+    <!-- Scrollable Multi-Tile 3D Breast Gallery -->
+    <section class="card">
+      <h2>
+        <span>各モデル ライブ小画面ギャラリー（横並び・縦スクロール）</span>
+        <span style="font-weight:400;color:var(--muted);font-size:11px;">タイルをクリックすると拡大 3D ビューに固定表示</span>
+      </h2>
+      <div class="gallery-toolbar">
+        <label>表示数:
+          <select id="galleryCount">
+            <option value="36" selected>36人（全36パターン）</option>
+            <option value="72">72人</option>
+            <option value="108">108人</option>
+            <option value="144">144人</option>
+          </select>
+        </label>
+        <button type="button" class="small" id="btnPrevPage">◀ 前へ</button>
+        <label>開始 #
+          <input type="number" id="galleryOffset" min="0" value="0" style="width:82px;">
+        </label>
+        <button type="button" class="small" id="btnNextPage">次へ ▶</button>
+        <span style="margin-left:auto;display:flex;gap:5px;align-items:center;">
+          視点:
+          <button type="button" class="small" data-angle="0,0.12">正面</button>
+          <button type="button" class="small" data-angle="0.32,0.18">斜め</button>
+          <button type="button" class="small" data-angle="1.35,0.10">横</button>
+        </span>
+      </div>
+      <div class="gallery-scroll" id="galleryScroll">
+        <div class="gallery-grid" id="galleryGrid">
+          <div class="gallery-empty" style="grid-column:1/-1;">
+            「初期化＆開始」を押すと、各サイズ（100 mL〜984.55 mL）× 4 条件（none / bra / sports / bikini）の左右モデルが小さな 3D 画面で横に並び、下にスクロールしながらリアルタイムの揺れを比較できます。
+          </div>
+        </div>
+      </div>
+    </section>
+
     <div class="viz-grid">
       <div class="card">
         <h2>
-          <span>並列群衆ライブヒートマップ（最大 4,096 サンプル）</span>
-          <span style="font-weight:400;color:var(--muted);font-size:11px;">色 = N3 先端変位量 (Turbo)</span>
+          <span id="spotlightTitle">拡大 3D ビュー（Person #0）</span>
+          <span style="font-weight:400;color:var(--muted);font-size:11px;">ドラッグで全タイル同時回転</span>
         </h2>
-        <div class="canvas-box" id="heatmapBox">
-          <canvas id="heatmapCanvas"></canvas>
-          <div class="canvas-overlay" id="heatmapCaption">未起動</div>
+        <div class="canvas-box" id="view3dBox">
+          <canvas id="view3dCanvas"></canvas>
+          <div class="canvas-overlay" id="view3dCaption">左右 38 点（薄線: 静止位置 / カラー点: リアルタイム変位）</div>
         </div>
       </div>
 
       <div class="card">
         <h2>
-          <span>Person #0 左右 19 点 3D ライブ表示</span>
-          <span style="font-weight:400;color:var(--muted);font-size:11px;">ドラッグで回転</span>
+          <span>全群衆ヒートマップ（最大 4,096 サンプル）</span>
+          <span style="font-weight:400;color:var(--muted);font-size:11px;">色 = N3 先端変位量 (Turbo)</span>
         </h2>
-        <div class="canvas-box" id="view3dBox">
-          <canvas id="view3dCanvas"></canvas>
-          <div class="canvas-overlay" id="view3dCaption">左右 38 点（白: 静止位置 / 色: リアルタイム変位）</div>
+        <div class="canvas-box" id="heatmapBox">
+          <canvas id="heatmapCanvas"></canvas>
+          <div class="canvas-overlay" id="heatmapCaption">未起動</div>
         </div>
       </div>
     </div>
@@ -507,10 +477,37 @@ const $ = (id) => document.getElementById(id);
 let running = false;
 let busy = false;
 let visible = true;
-let yaw = 0.25, pitch = 0.18;
+let yaw = 0.28, pitch = 0.16;
 let dragging = false, lastX = 0, lastY = 0;
 let lastSpotlight = null;
+let lastGallery = [];
+let restCatalog = [];
+let activePeople = 0;
+let spotlightId = 0;
 let sweepResults = [];
+
+const COLUMNS = [
+  [0, 2, 7, 12],
+  [1, 3, 8, 13, 17],
+  [4, 9, 14, 18],
+  [5, 10, 15],
+  [6, 11, 16]
+];
+
+// Track which gallery tiles are currently visible inside the scroll container
+const tileMap = new Map(); // slotIdx -> { el, canvas, ctx, idEl, specEl, footEl, visible, personId }
+let tileObserver = null;
+function initTileObserver() {
+  if (tileObserver) tileObserver.disconnect();
+  tileObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const slot = Number(entry.target.dataset.slot);
+      const t = tileMap.get(slot);
+      if (t) t.visible = entry.isIntersecting;
+    }
+  }, { root: $("galleryScroll"), rootMargin: "120px" });
+}
+initTileObserver();
 
 function log(msg) {
   const el = $("log");
@@ -541,7 +538,95 @@ document.querySelectorAll("button[data-people]").forEach((btn) => {
     updateModelsLabel();
   });
 });
+document.querySelectorAll("button[data-angle]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const [y, p] = btn.dataset.angle.split(",").map(Number);
+    yaw = y; pitch = p;
+    if (lastSpotlight) draw3D(lastSpotlight);
+    if (lastGallery.length) drawGallery(lastGallery, true);
+  });
+});
 updateModelsLabel();
+
+function clampOffset() {
+  const count = parseInt($("galleryCount").value, 10) || 36;
+  let off = Math.max(0, parseInt($("galleryOffset").value || "0", 10));
+  if (activePeople > 0 && off >= activePeople) off = Math.max(0, activePeople - count);
+  $("galleryOffset").value = off;
+  return { off, count };
+}
+$("btnPrevPage").addEventListener("click", () => {
+  const count = parseInt($("galleryCount").value, 10) || 36;
+  const cur = parseInt($("galleryOffset").value || "0", 10);
+  $("galleryOffset").value = Math.max(0, cur - count);
+});
+$("btnNextPage").addEventListener("click", () => {
+  const count = parseInt($("galleryCount").value, 10) || 36;
+  const cur = parseInt($("galleryOffset").value || "0", 10);
+  const maxOff = Math.max(0, activePeople - count);
+  $("galleryOffset").value = Math.min(maxOff, cur + count);
+});
+
+function ensureGalleryTiles(n) {
+  if (tileMap.size === n) return;
+  const grid = $("galleryGrid");
+  grid.innerHTML = "";
+  tileMap.clear();
+  initTileObserver();
+
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < n; i++) {
+    const el = document.createElement("div");
+    el.className = "tile";
+    el.dataset.slot = String(i);
+
+    const head = document.createElement("div");
+    head.className = "tile-head";
+    const idEl = document.createElement("span");
+    idEl.className = "tid";
+    const specEl = document.createElement("span");
+    specEl.className = "tspec";
+    head.append(idEl, specEl);
+
+    const canvas = document.createElement("canvas");
+    canvas.className = "tile-canvas";
+    canvas.width = 180;
+    canvas.height = 122;
+
+    const foot = document.createElement("div");
+    foot.className = "tile-foot";
+    foot.textContent = "L: -- mm  R: -- mm";
+
+    el.append(head, canvas, foot);
+    el.addEventListener("click", () => {
+      const t = tileMap.get(i);
+      if (t && t.personId !== undefined) {
+        spotlightId = t.personId;
+        updateSelectedTile();
+      }
+    });
+
+    frag.appendChild(el);
+    tileMap.set(i, {
+      el,
+      canvas,
+      ctx: canvas.getContext("2d"),
+      idEl,
+      specEl,
+      footEl: foot,
+      visible: true,
+      personId: i
+    });
+    tileObserver.observe(el);
+  }
+  grid.appendChild(frag);
+}
+
+function updateSelectedTile() {
+  for (const t of tileMap.values()) {
+    t.el.classList.toggle("selected", t.personId === spotlightId);
+  }
+}
 
 async function fetchInfo() {
   try {
@@ -560,15 +645,7 @@ async function fetchInfo() {
 setInterval(() => { if (visible) fetchInfo(); }, 1500);
 fetchInfo();
 
-document.addEventListener("visibilitychange", () => {
-  visible = !document.hidden;
-});
-["heatmapBox", "view3dBox"].forEach((id) => {
-  const el = $(id);
-  el.addEventListener("contentvisibilityautostatechange", (e) => {
-    if (e.skipped) visible = false; else visible = !document.hidden;
-  });
-});
+document.addEventListener("visibilitychange", () => { visible = !document.hidden; });
 
 async function configureAndStart() {
   const backend = $("backend").value;
@@ -585,9 +662,13 @@ async function configureAndStart() {
     const url = `/api/configure?backend=${backend}&people=${people}&motion=${motion}&softness=${softness}&damping=${damping}`;
     const res = await fetch(url, { method: "POST" });
     const data = await res.json();
-    if (!res.ok || data.error) {
-      throw new Error(data.error || `HTTP ${res.status}`);
-    }
+    if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+
+    activePeople = data.people;
+    restCatalog = data.rest_catalog || [];
+    spotlightId = 0;
+    $("galleryOffset").value = 0;
+
     log(`起動完了: ${data.backend} (${data.device}) | ${data.people.toLocaleString()}人 (${data.models.toLocaleString()}モデル) | 初期化 ${data.init_ms.toFixed(1)} ms | 推計VRAM ${data.vram_mb.toFixed(1)} MB`);
     $("simState").textContent = `稼働中: ${data.backend.toUpperCase()} (${data.people.toLocaleString()}人)`;
     $("simState").className = "badge ok";
@@ -612,6 +693,7 @@ async function releaseVram() {
   $("btnPause").disabled = true;
   try {
     await fetch("/api/release", { method: "POST" });
+    activePeople = 0;
     $("simState").textContent = "待機中（VRAM 解放済み）";
     $("simState").className = "badge";
     $("kpiModels").textContent = "0";
@@ -630,7 +712,11 @@ $("btnPause").addEventListener("click", () => {
   $("btnPause").textContent = running ? "一時停止" : "再開";
   if (running) requestAnimationFrame(stepLoop);
 });
-$("btnResetView").addEventListener("click", () => { yaw = 0.25; pitch = 0.18; if (lastSpotlight) draw3D(lastSpotlight); });
+$("btnResetView").addEventListener("click", () => {
+  yaw = 0.28; pitch = 0.16;
+  if (lastSpotlight) draw3D(lastSpotlight);
+  if (lastGallery.length) drawGallery(lastGallery, true);
+});
 
 async function stepLoop() {
   if (!running) return;
@@ -640,7 +726,8 @@ async function stepLoop() {
   }
   busy = true;
   try {
-    const res = await fetch("/api/step?sample=4096");
+    const { off, count } = clampOffset();
+    const res = await fetch(`/api/step?sample=4096&spotlight=${spotlightId}&gallery_offset=${off}&gallery_count=${count}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const d = await res.json();
     if (d.error) throw new Error(d.error);
@@ -652,15 +739,107 @@ async function stepLoop() {
     $("kpi90").textContent = `90fps VR: ${d.est_90fps.toLocaleString()} 人`;
     $("kpiErr").textContent = `${d.max_err_mm.toExponential(2)} mm`;
 
-    drawHeatmap(d.heatmap, d.people, d.max_disp_mm);
+    lastGallery = d.gallery || [];
+    drawGallery(lastGallery, false);
+
     lastSpotlight = d.spotlight;
+    $("spotlightTitle").textContent = `拡大 3D ビュー（Person #${d.spotlight.id} · ${d.spotlight.vol} mL · ${d.spotlight.cond}）`;
     draw3D(d.spotlight);
+    drawHeatmap(d.heatmap, d.people, d.max_disp_mm);
   } catch (err) {
     log(`ステップ中断: ${err.message}`);
     running = false;
   } finally {
     busy = false;
     if (running) requestAnimationFrame(stepLoop);
+  }
+}
+
+function drawGallery(items, forceAll) {
+  if (!items.length) return;
+  ensureGalleryTiles(items.length);
+
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp_p = Math.sin(pitch);
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const tile = tileMap.get(i);
+    if (!tile) continue;
+
+    if (tile.personId !== item.id) {
+      tile.personId = item.id;
+      tile.idEl.textContent = `#${item.id}`;
+      tile.specEl.textContent = `${item.vol}mL · ${item.cond}`;
+      tile.el.classList.toggle("selected", item.id === spotlightId);
+    }
+    tile.footEl.textContent = `L: ${item.tip_l.toFixed(1)} mm   R: ${item.tip_r.toFixed(1)} mm`;
+
+    if (!forceAll && !tile.visible) continue;
+
+    const ctx = tile.ctx;
+    const w = tile.canvas.width;
+    const h = tile.canvas.height;
+    ctx.fillStyle = "#050914";
+    ctx.fillRect(0, 0, w, h);
+
+    const rc = restCatalog[item.cid];
+    if (!rc) continue;
+
+    // Fit larger cups (up to 984.55 mL) comfortably inside the mini tile
+    const scale = 0.42;
+    const cy0 = rc.cy, cz0 = rc.cz;
+
+    const projFlat = (arr, ptIdx) => {
+      const x0 = arr[3 * ptIdx];
+      const y0 = arr[3 * ptIdx + 1] - cy0;
+      const z0 = arr[3 * ptIdx + 2] - cz0;
+      const x1 = cy * x0 + sy * z0;
+      const z1 = -sy * x0 + cy * z0;
+      const y2 = cp * y0 - sp_p * z1;
+      const z2 = sp_p * y0 + cp * z1;
+      const persp = 1.0 / (1.0 - z2 * 0.0014);
+      return [w * 0.5 + x1 * scale * persp, h * 0.52 - y2 * scale * persp];
+    };
+
+    const sides = [[rc.l, item.l], [rc.r, item.r]];
+    for (const [restFlat, movedFlat] of sides) {
+      // Rest reference wireframe (faint)
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.20)";
+      ctx.lineWidth = 0.9;
+      for (const col of COLUMNS) {
+        ctx.beginPath();
+        for (let k = 0; k < col.length; k++) {
+          const [px, py] = projFlat(restFlat, col[k]);
+          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      // Live moved wireframe
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.72)";
+      ctx.lineWidth = 1.3;
+      for (const col of COLUMNS) {
+        ctx.beginPath();
+        for (let k = 0; k < col.length; k++) {
+          const [px, py] = projFlat(movedFlat, col[k]);
+          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      // 19 live points colored by displacement
+      for (let p = 0; p < 19; p++) {
+        const dx = movedFlat[3 * p] - restFlat[3 * p];
+        const dy = movedFlat[3 * p + 1] - restFlat[3 * p + 1];
+        const dz = movedFlat[3 * p + 2] - restFlat[3 * p + 2];
+        const distMm = Math.hypot(dx, dy, dz);
+        const [px, py] = projFlat(movedFlat, p);
+        const [R, G, B] = turbo(distMm / 35.0);
+        ctx.fillStyle = `rgb(${R},${G},${B})`;
+        ctx.beginPath();
+        ctx.arc(px, py, p === 14 ? 3.2 : 2.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 }
 
@@ -693,7 +872,7 @@ function drawHeatmap(vals, totalPeople, maxDispMm) {
   $("heatmapCaption").textContent = `表示 ${n.toLocaleString()} / 全 ${totalPeople.toLocaleString()} 人（左 N3 先端変位 max ${maxDispMm.toFixed(1)} mm）`;
 }
 
-// Drag-to-rotate for 3D spotlight
+// Drag-to-rotate synced across Spotlight and all Gallery tiles
 const v3Canvas = $("view3dCanvas");
 v3Canvas.addEventListener("pointerdown", (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; v3Canvas.setPointerCapture(e.pointerId); });
 v3Canvas.addEventListener("pointermove", (e) => {
@@ -702,16 +881,9 @@ v3Canvas.addEventListener("pointermove", (e) => {
   pitch = Math.max(-1.2, Math.min(1.2, pitch + (e.clientY - lastY) * 0.01));
   lastX = e.clientX; lastY = e.clientY;
   if (lastSpotlight) draw3D(lastSpotlight);
+  if (lastGallery.length) drawGallery(lastGallery, false);
 });
 v3Canvas.addEventListener("pointerup", () => { dragging = false; });
-
-const COLUMNS = [
-  [0, 2, 7, 12],
-  [1, 3, 8, 13, 17],
-  [4, 9, 14, 18],
-  [5, 10, 15],
-  [6, 11, 16]
-];
 
 function draw3D(sp) {
   const canvas = v3Canvas;
@@ -726,9 +898,8 @@ function draw3D(sp) {
 
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
   const cp = Math.cos(pitch), sp_p = Math.sin(pitch);
-  const scale = Math.min(w, h) * 2.1;
+  const scale = Math.min(w, h) * 1.95;
 
-  // Center around mean of left & right rest points
   const cx = 0.0, cy0 = sp.center[1], cz = sp.center[2];
   function proj(p) {
     const x0 = p[0] - cx, y0 = p[1] - cy0, z0 = p[2] - cz;
@@ -741,7 +912,6 @@ function draw3D(sp) {
   }
 
   for (const side of [sp.left, sp.right]) {
-    // Draw rest wireframe faintly
     ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
     ctx.lineWidth = 1;
     for (const col of COLUMNS) {
@@ -752,10 +922,8 @@ function draw3D(sp) {
       });
       ctx.stroke();
     }
-
-    // Draw moved wireframe
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.65)";
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.72)";
+    ctx.lineWidth = 1.7;
     for (const col of COLUMNS) {
       ctx.beginPath();
       col.forEach((idx, k) => {
@@ -764,8 +932,6 @@ function draw3D(sp) {
       });
       ctx.stroke();
     }
-
-    // Draw 19 displaced points colored by displacement magnitude
     for (let i = 0; i < 19; i++) {
       const r = side.rest[i], m = side.moved[i];
       const distMm = Math.hypot(m[0] - r[0], m[1] - r[1], m[2] - r[2]) * 1000.0;
@@ -844,12 +1010,12 @@ function drawSweepChart(rows) {
   const pw = w - padL - padR;
   const ph = h - padT - padB;
   const maxX = Math.max(...rows.map((r) => r.people), 10000);
-  const maxY = Math.max(25, Math.min(250, Math.max(...rows.map((r) => r.median_ms)) * 1.1));
+  const rawMaxY = Math.max(...rows.map((r) => r.median_ms), 25);
+  const maxY = Math.ceil((rawMaxY * 1.1) / 20) * 20;
 
   const xOf = (p) => padL + (p / maxX) * pw;
   const yOf = (ms) => padT + ph - (Math.min(ms, maxY) / maxY) * ph;
 
-  // Grid
   ctx.strokeStyle = "#1e293b";
   ctx.lineWidth = 1;
   ctx.font = "11px system-ui, sans-serif";
@@ -867,8 +1033,7 @@ function drawSweepChart(rows) {
     ctx.fillText(`${(p / 1000).toFixed(0)}k`, x - 10, h - 10);
   }
 
-  // Budget lines: 16.7ms (60fps) & 11.1ms (90fps VR)
-  for (const [ms, col, label] of [[16.7, "#fbbf24", "16.7ms (60fps)"], [11.1, "#38bdf8", "11.1ms (90fps VR)"]]) {
+  for (const [ms, col, label, dy] of [[16.7, "#fbbf24", "16.7ms (60fps)", -5], [11.1, "#38bdf8", "11.1ms (90fps VR)", 12]]) {
     if (ms <= maxY) {
       const y = yOf(ms);
       ctx.save();
@@ -876,12 +1041,11 @@ function drawSweepChart(rows) {
       ctx.strokeStyle = col;
       ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
       ctx.fillStyle = col;
-      ctx.fillText(label, w - padR - 98, y - 4);
+      ctx.fillText(label, w - padR - 108, y + dy);
       ctx.restore();
     }
   }
 
-  // Series per backend
   for (const [bk, col] of [["cuda", "#76b900"], ["vulkan", "#ef4444"]]) {
     const pts = rows.filter((r) => r.backend === bk).sort((a, b) => a.people - b.people);
     if (!pts.length) continue;
