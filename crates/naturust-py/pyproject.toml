@@ -6,6 +6,7 @@ build-backend = "maturin"
 name = "naturust"
 version = "0.1.0"
 description = "Drop-in Rust port of NatuPy: breast sway model for adult 3D characters"
+readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
