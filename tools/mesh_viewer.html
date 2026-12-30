@@ -14,7 +14,8 @@
   #stage { position: relative; flex: 1; min-height: 0; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
   #labels { position: absolute; inset: 0; pointer-events: none; }
-  .label { position: absolute; box-sizing: border-box; overflow: hidden; color: #eef2fa; font-size: 12px; text-shadow: 0 0 3px #0b1020; padding: 4px 6px; }
+  #tip { position: absolute; display: none; pointer-events: none; background: #1b2540; border: 1px solid #34426a; border-radius: 4px; padding: 2px 6px; color: #eef2fa; font-size: 12px; white-space: nowrap; }
+  .label { position: absolute; white-space: nowrap; text-overflow: ellipsis; box-sizing: border-box; overflow: hidden; color: #eef2fa; font-size: 12px; text-shadow: 0 0 3px #0b1020; padding: 4px 6px; }
   footer { padding: 6px 16px 12px; display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: flex-end; }
   #legend { width: 320px; }
   #bar { height: 12px; border-radius: 6px; }
@@ -30,7 +31,7 @@
   <button id="reset">Reset view</button>
   <span id="status"></span>
 </header>
-<div id="stage"><canvas id="view"></canvas><div id="labels"></div></div>
+<div id="stage"><canvas id="view"></canvas><div id="labels"></div><div id="tip"></div></div>
 <footer>
   <div id="legend">
     <div id="bar"></div>
@@ -40,8 +41,8 @@
   model computes. The surface between them is an interpolation, not an FEM mesh: cubic splines through the 19
   standing positions, moved between the points by naturust.VertexMap (Gaussian weights, __SPREAD_MM__ mm spread), solved so the
   surface passes exactly through every computed point. It adds no detail between the points. Motion: the
-  examples/bounce.py loop (2.5 Hz bounce with a twist); each person starts a quarter frame after the previous one.
-  Drag to rotate.</p>
+  examples/bounce.py loop (2.5 Hz bounce with a twist); each person starts __PHASE_STEP__ frame (1/60 s) after the previous one.
+  Drag to rotate; when the cells are too small for labels, point at a person to see its size and condition.</p>
 </footer>
 <script id="data" type="application/json">__DATA__</script>
 <script>
@@ -167,8 +168,22 @@ const offsets = [0, triangles.length, triangles.length + lines.length];
 buffer(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([].concat(...elements)));
 
 let yaw = view0.yaw, pitch = view0.pitch, playing = true, frame = 0, clock = null;
-const layout = { columns: data.columns, rows: 0 };
-layout.rows = Math.ceil(people / layout.columns);
+const LABEL_PX = 16, LABEL_MIN = { width: 104, height: 72 };
+const layout = { columns: 1, rows: 1, labelled: true, band: 0 };
+window.meshLayout = layout;
+
+function chooseLayout(width, height) {
+  let best = null;
+  for (let c = 1; c <= people; c++) {
+    if (c < people && data.avoid_column_multiples.some(m => c % m === 0)) continue;
+    const r = Math.ceil(people / c), cw = width / c, ch = height / r;
+    const labelled = cw >= LABEL_MIN.width && ch >= LABEL_MIN.height;
+    const meshHeight = ch - (labelled ? LABEL_PX : 0);
+    const scale = Math.min(cw / halfWidth, meshHeight / halfHeight);
+    if (!best || scale > best.scale) best = { columns: c, rows: r, labelled, scale };
+  }
+  return best;
+}
 
 function multiply(a, b) {
   const out = new Float32Array(16);
@@ -201,8 +216,11 @@ function resize() {
   const ratio = window.devicePixelRatio || 1;
   canvas.width = Math.round(canvas.clientWidth * ratio);
   canvas.height = Math.round(canvas.clientHeight * ratio);
+  const chosen = chooseLayout(canvas.clientWidth, canvas.clientHeight);
+  Object.assign(layout, chosen, { band: chosen.labelled ? LABEL_PX * ratio : 0 });
   const w = 100 / layout.columns, h = 100 / layout.rows;
   labelNodes.forEach((node, i) => {
+    node.style.display = layout.labelled ? "" : "none";
     node.style.left = `${(i % layout.columns) * w}%`;
     node.style.top = `${Math.floor(i / layout.columns) * h}%`;
     node.style.width = `${w}%`;
@@ -229,13 +247,13 @@ function draw() {
   gl.clearColor(0.043, 0.063, 0.125, 1);
   gl.scissor(0, 0, canvas.width, canvas.height);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  const cw = canvas.width / layout.columns, ch = canvas.height / layout.rows;
-  gl.uniformMatrix4fv(transformUniform, false, transform(cw / ch));
-  gl.uniform1f(pointUniform, Math.max(3, Math.min(9, ch / 45)));
+  const cw = canvas.width / layout.columns, ch = canvas.height / layout.rows, mh = ch - layout.band;
+  gl.uniformMatrix4fv(transformUniform, false, transform(cw / mh));
+  gl.uniform1f(pointUniform, Math.max(2, Math.min(9, mh / 40)));
   for (let i = 0; i < people; i++) {
     const x = Math.round((i % layout.columns) * cw), y = Math.round(canvas.height - (Math.floor(i / layout.columns) + 1) * ch);
-    gl.viewport(x, y, Math.round(cw), Math.round(ch));
-    gl.scissor(x, y, Math.round(cw), Math.round(ch));
+    gl.viewport(x, y, Math.round(cw), Math.round(mh));
+    gl.scissor(x, y, Math.round(cw), Math.round(mh));
     for (let s = 2 * i; s < 2 * i + 2; s++) {
       bindSide(s);
       gl.enable(gl.POLYGON_OFFSET_FILL);
@@ -286,7 +304,19 @@ canvas.addEventListener("pointerdown", e => {
 });
 for (const end of ["pointerup", "pointercancel", "lostpointercapture"])
   canvas.addEventListener(end, e => { if (drag && e.pointerId === drag.id) drag = null; });
+const tip = document.getElementById("tip");
+canvas.addEventListener("pointerleave", () => { tip.style.display = "none"; });
 canvas.addEventListener("pointermove", e => {
+  if (!layout.labelled && !drag) {
+    const box = canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
+    const i = Math.floor(y / (box.height / layout.rows)) * layout.columns + Math.floor(x / (box.width / layout.columns));
+    tip.style.display = i < people ? "block" : "none";
+    if (i < people) {
+      tip.textContent = data.people[i].label;
+      tip.style.left = `${Math.min(x + 12, box.width - 140)}px`;
+      tip.style.top = `${y + 12}px`;
+    }
+  }
   if (!drag || e.pointerId !== drag.id) return;
   yaw += (e.clientX - drag.x) * 0.008;
   pitch = Math.max(-1.4, Math.min(1.4, pitch + (e.clientY - drag.y) * 0.008));

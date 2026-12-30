@@ -1,6 +1,6 @@
 """Write one self-contained page that plays the surface mesh of one person or of a crowd.
 
-python tools/mesh_viewer.py --adult [--people 1] [-o mesh.html]
+python tools/mesh_viewer.py --adult [--people 64] [-o mesh.html]
 
 The surface is an interpolation through the 19 points of SwayModel, not an FEM mesh (SPEC 12).
 """
@@ -19,19 +19,15 @@ import naturust
 FPS, HZ, LOOP_FRAMES = 60, 2.5, 24
 DT = 1 / FPS
 WARMUP_LOOPS = 20
-PHASE_STEP = 0.25
-MAX_PEOPLE = 96
+PHASE_STEP = 0.2
+MAX_PEOPLE = 120
+DEFAULT_PEOPLE = 64
 SPREAD, REACH = 0.018, 0.5
 COLUMNS = (("T1", "U1", "M1", "N1"), ("T2", "U2", "M2", "N2", "B2"), ("U3", "M3", "N3", "B3"),
            ("U4", "M4", "N4"), ("U5", "M5", "N5"))
-ROW_STEPS, COLUMN_STEPS = 24, 4
-FINE = COARSE = (ROW_STEPS, COLUMN_STEPS)
-DEFAULT_PEOPLE = 1
-AVOID_COLUMN_MULTIPLES = ()
-
-
-def mesh_steps(people):
-    return FINE
+FINE, COARSE = (24, 4), (12, 3)  # (rows, columns between point columns); rows must be a multiple of 12
+FINE_UP_TO = 16
+AVOID_COLUMN_MULTIPLES = (len(naturust.VOLUMES_ML), len(naturust.CONDITIONS))
 TEMPLATE_PATH = Path(__file__).with_name("mesh_viewer.html")
 TEMPLATE = TEMPLATE_PATH.read_text(encoding="utf-8")
 
@@ -44,26 +40,19 @@ class Surface(NamedTuple):
 
 
 def person(i):
-    """Volume, condition and phase in frames. Neighbours differ in all three; the first 36 are the 36 cases.
+    """Volume, condition and phase in frames.
 
-    The first person is 743.54 mL without support, the case the FEM tuning used.
+    Volume follows i mod 9 and condition i mod 4, so the first 36 people are the 36 cases, and in a grid whose column
+    count is not a multiple of 9 or 4, neighbours across and down differ in both. The first person is 743.54 mL
+    without support, the case the FEM tuning used.
     """
-    turn, slot = divmod(i % 36, 9)
     volumes, conditions = naturust.VOLUMES_ML, naturust.CONDITIONS
-    return volumes[(slot + 6) % 9], conditions[(slot + turn) % len(conditions)], i * PHASE_STEP
+    return volumes[(i + 6) % len(volumes)], conditions[i % len(conditions)], i * PHASE_STEP
 
 
-def grid_columns(people):
-    """The column count nearest a square grid whose neighbours across and down differ in size and condition."""
-    crowd = [person(i)[:2] for i in range(people)]
-
-    def varied(columns):
-        pairs = [(i, i + 1) for i in range(people - 1) if (i + 1) % columns]
-        pairs += [(i, i + columns) for i in range(people - columns)]
-        return all(crowd[i][0] != crowd[j][0] and crowd[i][1] != crowd[j][1] for i, j in pairs)
-
-    square = math.ceil(math.sqrt(people))
-    return next(c for c in sorted(range(1, people + 1), key=lambda c: (abs(c - square), -c)) if varied(c))
+def mesh_steps(people):
+    """The fine grid when cells are large enough to show it; a crowd gets a grid that stays legible when small."""
+    return FINE if people <= FINE_UP_TO else COARSE
 
 
 def pose(t):
@@ -105,20 +94,21 @@ def spline_weights(knots, ts):
     return weights
 
 
-def grid_shape():
-    return ROW_STEPS + 1, COLUMN_STEPS * (len(COLUMNS) - 1) + 1
+def grid_shape(steps):
+    return steps[0] + 1, steps[1] * (len(COLUMNS) - 1) + 1
 
 
-def surface(rest):
+def surface(rest, steps=FINE):
     """Cubic splines down each column of points, then across the columns at every row."""
-    rows, columns = grid_shape()
-    along = np.arange(rows) / ROW_STEPS
+    row_steps, column_steps = steps
+    rows, columns = grid_shape(steps)
+    along = np.arange(rows) / row_steps
     curves, points = [], {}
     for c, names in enumerate(COLUMNS):
-        nodes = [k * ROW_STEPS // (len(names) - 1) for k in range(len(names))]
+        nodes = [k * row_steps // (len(names) - 1) for k in range(len(names))]
         values = np.array([rest[name] for name in names])
-        curves.append(spline_weights(np.array(nodes) / ROW_STEPS, along) @ values)
-        points.update({name: node * columns + c * COLUMN_STEPS for name, node in zip(names, nodes)})
+        curves.append(spline_weights(np.array(nodes) / row_steps, along) @ values)
+        points.update({name: node * columns + c * column_steps for name, node in zip(names, nodes)})
     across = spline_weights(np.arange(len(COLUMNS)) / (len(COLUMNS) - 1), np.arange(columns) / (columns - 1))
     stacked = np.stack(curves, axis=1)  # (rows, len(COLUMNS), 3)
     vertices = np.einsum("ic,rcx->rix", across, stacked).reshape(-1, 3)
@@ -139,13 +129,13 @@ def fold_count(surf, vertices):
     return int(crossed.sum() + down.sum() + side.sum())
 
 
-def side_frames(model, drives, arms, keep=None):
+def side_frames(model, drives, arms, keep=None, steps=FINE):
     """The surface of one side and its vertex displacement at every frame, or at the last `keep`, in metres.
 
     VertexMap blends the 19 displacements with Gaussian weights. The displacements are first solved through the
     weights at the 19 point vertices, so the surface passes exactly through every computed point.
     """
-    surf = surface(model.rest)
+    surf = surface(model.rest, steps)
     vertex_map = naturust.VertexMap(surf.vertices, model.rest["N3"], model.rest, spread=SPREAD, reach=REACH)
     at_points = np.zeros((19, 19))
     for row, vertex in enumerate(surf.points):
@@ -156,7 +146,8 @@ def side_frames(model, drives, arms, keep=None):
     return surf, frames
 
 
-def simulate(people, keep=None):
+def simulate(people, keep=None, steps=None):
+    steps = steps or mesh_steps(people)
     crowd = []
     for i in range(people):
         volume, condition, phase = person(i)
@@ -164,7 +155,7 @@ def simulate(people, keep=None):
         sides = {}
         for side, key in (("L", "left"), ("R", "right")):
             model = naturust.SwayModel(volume, condition, adult=True, side=side)
-            sides[key] = side_frames(model, drives, arms, keep)
+            sides[key] = side_frames(model, drives, arms, keep, steps)
         crowd.append((f"{volume:g} mL, {condition}", sides))
     return crowd
 
@@ -186,7 +177,7 @@ def page(crowd):
     scale = max(float(largest), 1e-9) / 32767
     first = shown[0]["left"][0]
     data = {
-        "frames": LOOP_FRAMES, "fps": FPS, "columns": grid_columns(len(crowd)),
+        "frames": LOOP_FRAMES, "fps": FPS, "avoid_column_multiples": list(AVOID_COLUMN_MULTIPLES),
         "scale_m": scale, "legend_mm": nice_ceiling_mm(magnitude),
         "shape": list(first.shape), "points": first.points.tolist(),
         "people": [{"label": label, **{key: {"rest": encode(surf.vertices, "<f4"),
@@ -195,6 +186,7 @@ def page(crowd):
                    for (label, _), sides in zip(crowd, shown)],
     }
     return (TEMPLATE.replace("__SPREAD_MM__", f"{1000 * SPREAD:g}")
+            .replace("__PHASE_STEP__", f"{PHASE_STEP:g}")
             .replace("__DATA__", json.dumps(data).replace("</", "<\\/")))
 
 
@@ -212,7 +204,8 @@ def parse_args(argv):
     parser = argparse.ArgumentParser(prog="mesh_viewer.py", allow_abbrev=False,
                                      description="Write a page that plays the surface mesh of one person or a crowd.")
     parser.add_argument("--adult", action="store_true", help="state that every body is an adult (required)")
-    parser.add_argument("--people", type=count, default=1, help=f"1 to {MAX_PEOPLE}, laid out in a grid")
+    parser.add_argument("--people", type=count, default=DEFAULT_PEOPLE,
+                        help=f"1 to {MAX_PEOPLE} (default {DEFAULT_PEOPLE}), laid out to fill the window")
     parser.add_argument("-o", "--output", type=Path, default=Path("mesh.html"))
     args = parser.parse_args(argv)
     if not args.adult:
@@ -229,7 +222,8 @@ def main(argv=None):
                for _, sides in crowd for _, frames in sides.values())
     text = page(crowd)
     args.output.write_text(text, encoding="utf-8")
-    print(f"wrote {args.output} ({len(text.encode('utf-8')) / 1e6:.2f} MB, {args.people} {'person' if args.people == 1 else 'people'}, "
+    who = "person" if args.people == 1 else "people"
+    print(f"wrote {args.output} ({len(text.encode('utf-8')) / 1e6:.2f} MB, {args.people} {who}, "
           f"loop seam {1000 * seam:.3f} mm)")
     return 0
 

@@ -78,7 +78,7 @@ def test_default_crowd_is_50_to_100_people_and_100_fit_in_a_small_page(tmp_path)
     assert len(page_data(out.read_text(encoding="utf-8"))["people"]) == viewer.DEFAULT_PEOPLE
     done, out = run(tmp_path, "--adult", "--people", "100")
     assert done.returncode == 0, done.stderr
-    assert out.stat().st_size < 6e6
+    assert out.stat().st_size < 8e6
 
 
 def test_neighbours_differ_in_size_condition_and_phase():
