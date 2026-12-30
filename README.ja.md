@@ -1,37 +1,45 @@
-# NatuPy
+# NatuRust
 
-**Natural Breast Motion Physics in Python**
+**Natural Breast Motion Physics in Rust**
 
-自然な乳揺れを、科学する。
+NatuRustは、るーさんの [NatuPy](https://github.com/mino-minomushi/NatuPy) をRustに移植したものです。有限変形FEMによる解析結果をもとに、
+3Dアバターの自然な胸部揺動を軽量な数式で再現します。Rust、Python（パッケージ `naturust`）、コマンドのどれからでも使えます。
 
-有限変形FEMによる解析結果をもとに、3Dアバターの自然な胸部揺動を軽量な数式で再現するPythonライブラリ。
+![NatuRust：曲面のメッシュと計算した19点。色は立ったときからのずれ](docs/banner-naturust.png)
 
-![走りのFEMの変位を色で表し、NatuPyの19点を白い点で重ねた図](docs/banner.png)
+胸郭の動きを入れると、胸の表面19点のずれが返ります。1ステップはApple M2で約3 µsです。大人の体だけを対象にしています。
 
-胸郭の動きを入れると、胸の表面19点のずれが返ります。FEM（有限要素解析）では数分かかる計算を、1コマ約1ミリ秒で行います。大人の体だけを対象にしています。
+[English](README.md) · **[NatuRustの使い方](docs/RUST.ja.md)** · [モデルの使い方（座標と骨）](docs/USAGE.ja.md) · [式の説明（英語）](docs/MODEL.md) · **[論文（PDF）](paper/NatuPy_paper_ja.pdf)**（[英語版](paper/NatuPy_paper_en.pdf)）
 
-[English](README.md) · **[詳しい使い方](docs/USAGE.ja.md)** · [式の説明（英語）](docs/MODEL.md) · **[Rust版](docs/RUST.ja.md)** · **[論文（PDF）](paper/NatuPy_paper_ja.pdf)**（[英語版](paper/NatuPy_paper_en.pdf)）
+![サイズとブラの条件が違う50人が同時に動く様子。tools/mesh_viewer.py で描画](docs/viewer.gif)
 
-- Python 3.9以上の標準機能だけで動く。画面は不要
+*サイズ、条件、動きの位相が違う50人を `tools/mesh_viewer.py` で描いたものです。19点の間の面は補間で、FEMのメッシュではありません。*
+
+- **式と係数はNatuPyと同じで、約200倍速い。** 結果は1e-9 mm以内で一致します
 - 片側100 mLから**最大984.55 mL**までの9サイズ × 4条件（`none` なし、`bra` ブラ、`sports` スポブラ、`bikini` ビキニ）
 - 揺れをもっと強くするパラメータ（柔らかさ `softness`、減衰 `damping`）付き
 - 1コマずつ順に計算するので、再生しながら使える
+- 多人数や多コマをまとめて扱える：`run()`、メッシュの頂点へ配分する `VertexMap`、群衆デモ、メッシュのビューア
 
 > **試験版（0.1.0）です。** 比べた相手はFEMで、**人で測った値ではありません**。
 > 医療の判断や、衣類の性能の根拠には使わないでください。
 
 ## 入れ方
 
-```bash
-pip install git+https://github.com/mino-minomushi/NatuPy
-```
+[Rust](https://rustup.rs) 1.85以上と、Python 3.9以上が必要です。**crates.ioにもPyPIにも公開していません。** このリポジトリから入れてください。
 
-例や検証も動かすときは、リポジトリをダウンロードし、その中で `pip install .` を実行します。
+```bash
+git clone https://github.com/takurot/NatuRust
+cd NatuRust
+python3 -m venv .venv
+. .venv/bin/activate
+pip install "./crates/naturust-py[numpy]"
+```
 
 ## 使い方
 
 ```python
-from natupy import SwayModel, drive_from_poses
+from naturust import SwayModel, drive_from_poses
 
 drives = drive_from_poses(positions, rotations, fps=60, loop=True)   # 胸郭のアニメーション
 model = SwayModel(400, "sports", adult=True, side="L")
@@ -40,12 +48,19 @@ for d in drives:
     print(moved["N3"])                          # 先端の（左, 上, 前）
 ```
 
-`python examples/character.py` で、胸の骨から頂点を動かすまでの全部の例が動きます。
-座標のそろえ方（Blender・Unity・Unreal・glTF）、骨の向きの直し方、キャラクターへの反映、困ったときの対処は、
-**[詳しい使い方](docs/USAGE.ja.md)** にまとめています。コマンドではCSVを入れてCSVを受け取ります。
+NatuPy向けに書いたコードは、`import naturust as natupy` とすれば動きます。Rustから使う方法と、`run()`、`VertexMap` は
+**[docs/RUST.ja.md](docs/RUST.ja.md)** にまとめています。`python tools/with_naturust.py examples/character.py` で、胸の骨から頂点を動かすまでの
+全部の例が動きます。座標のそろえ方（Blender・Unity・Unreal・glTF）、骨の向きの直し方、困ったときの対処は、
+[docs/USAGE.ja.md](docs/USAGE.ja.md) にあります。コマンドではCSVを入れてCSVを受け取ります。
 
 ```bash
-natupy validation/run_unseen.csv --volume 400 --condition bra --adult -o out.csv
+cargo run --release -p naturust-cli -- validation/run_unseen.csv --volume 400 --condition bra --adult -o out.csv
+```
+
+動きを目で見るには、1ファイルのページを書き出してブラウザで開きます（`--people` は1〜120、既定は64人）。
+
+```bash
+python tools/mesh_viewer.py --adult -o mesh.html
 ```
 
 ### 入力
@@ -98,7 +113,7 @@ SwayModel(400, "bra", adult=True, softness=1.5, damping=0.5)
 ゆるやかなダンスでは、9サイズすべてを比べました。調整外の動きで初めて評価した21組の平均誤差は、
 19点のRMSEで0.61 mm、先端の上下幅で0.59 mmです。
 
-`python validation/validate.py` で、`validation/fem/` のFEMの変位から52件の比較をすべて計算し直せます
+`python tools/with_naturust.py validation/validate.py` で、`validation/fem/` のFEMの変位から52件の比較をすべて計算し直せます
 （[結果](validation/results.csv)）。
 
 ### 限界
@@ -111,26 +126,7 @@ SwayModel(400, "bra", adult=True, softness=1.5, damping=0.5)
 - コマ数で結果が変わります。167 fpsの入力と比べ、走りの先端の幅は60 fpsで1〜4%、30 fpsで4〜12%小さく出ました。60 fps以上で使ってください
 - FEMは、大人の体型1つ、材料の値1組、粗いメッシュで計算しています。実際の体には個人差があります
 
-## Rust版（NatuRust）
-
-このフォーク（NatuRust）は、同じモデルをRustで計算します。Rust、Python（パッケージ `naturust`）、コマンドのどれからでも使えます。
-**[使い方](docs/RUST.ja.md)**
-
-- **同じ結果を、速く。** 式と係数は変えていません。結果はPython版と1e-9 mm以内で一致するので、**FEMと比べた精度は変わりません。**
-  [FEMとどれくらい合うか](#femとどれくらい合うか)と[限界](#限界)は、そのまま当てはまります
-- **Pythonでそのまま入れ替えられる。** `import naturust as natupy` とすれば、上のコードが動きます。`run()` は、NumPyの配列から多くのコマをまとめて計算します
-- **メッシュの頂点。** `VertexMap` は、`examples/character.py` と同じ方法で、19点のずれを好きな数の頂点に配分します。表面はなめらかになりますが、精度は上がらず、19点の間の細かな動きも増えません
-- **群衆。** 多くの人を同時に計算するデモが2つあります。`tools/crowd_demo.py` はPythonとRustを並べて再生し、`crowd.rs` は60 fpsの1コマに何人収まるかを探します
-
-```bash
-git clone https://github.com/takurot/NatuRust
-cd NatuRust
-python3 -m venv .venv
-. .venv/bin/activate
-pip install "./crates/naturust-py[numpy]"
-```
-
-Rust 1.85以上が必要です。**crates.ioにもPyPIにも公開していません。** このリポジトリから入れてください。
+## 速さ
 
 Apple M2（8コア）、macOS 27.2、rustc 1.92.0、Python 3.11.2、releaseビルドで、ほかのプログラムも動いている状態で測りました。
 [測定条件と測り方](docs/RUST.ja.md#7-速さ)
@@ -142,10 +138,8 @@ Apple M2（8コア）、macOS 27.2、rustc 1.92.0、Python 3.11.2、releaseビ�
 | 60 fpsの1コマ（16.7 ms）に計算が収まる人数（描画は含まない） | 約12人 | 1スレッドで約2,560人、8スレッドで約9,000〜11,000人 |
 | 1コマ分を10,000頂点に配分（回転あり） | | 108 µs |
 
-Rust版も試験版で、比べた相手はFEMだけで人で測った値ではなく、大人の体だけが対象です。すべての入口で同じ確認が必要です（`adult=True`、Rustでは `true`、`--adult`）。
-CIはLinuxとWindowsで試験します。macOSは当面CIに入っておらず（Issue #34）、Apple M2の実機で手で確かめました。
-
-含まないもの：サイズ、条件、物理の追加と、モデルの点の追加（どれも新しいFEMのデータが必要です）、GPU版、WebAssembly、UnityやUnrealなどのエンジン向けのC言語の接続部。
+速くなっても、FEMと比べた精度は変わりません。含まないもの：サイズ、条件、物理の追加と、モデルの点の追加（どれも新しいFEMのデータが必要です）、
+GPU版、WebAssembly、UnityやUnrealなどのエンジン向けのC言語の接続部。
 
 ## 論文
 
@@ -154,13 +148,13 @@ CIはLinuxとWindowsで試験します。macOSは当面CIに入っておらず�
 > るー「3Dアバター適用に向けた胸部動的FEM変位応答の非線形簡易式フィッティング」2026年12月29日（3ページ）
 > [日本語版](paper/NatuPy_paper_ja.pdf) · [英語版](paper/NatuPy_paper_en.pdf)
 
-| 論文での呼び方 | NatuPyでは |
+| 論文での呼び方 | NatuPyとNatuRustでは |
 |---|---|
 | 個別式 | `SwayModel` の標準設定（`softness=1`、`damping=1`） |
 | 新規走行入力 / 旧走行入力 | `validation/run_unseen.csv` / `run_fitted.csv` |
 | 初検証・調整・追加と既評価（ダンス） | `validation/results.csv` の `unseen`・`fitted`・`development` |
 
-論文にある、9サイズの間を補う計算（`coeff_root`）は、NatuPyには入っていません。
+論文にある、9サイズの間を補う計算（`coeff_root`）は、NatuPyにもNatuRustにも入っていません。
 
 ## 大人の体だけに
 
@@ -169,15 +163,21 @@ CIはLinuxとWindowsで試験します。macOSは当面CIに入っておらず�
 
 ## 開発
 
+Python版のNatuPyは、比較の基準として `src/natupy/` に残しています。
+
 ```bash
-pip install pytest
-pytest
-python validation/validate.py --check
+pip install . pytest
+pytest tests
+cargo test --workspace
+python tools/with_naturust.py validation/validate.py --check
 ```
 
-テストでは、36組すべてを元の研究用コードの出力と比べます（差は1e-6 mm以内）。
+テストでは、36組すべてを元の研究用コードの出力と比べます（差は1e-6 mm以内）。CIはLinuxとWindowsで試験します。
+macOSは当面CIに入っておらず（Issue #34）、Apple M2の実機で手で確かめています。
 
-## ライセンス
+## 作者とライセンス
+
+NatuPy、モデル、係数、FEMのデータ、論文は、るーさん（X: [@ru__ru__ru__ru](https://x.com/ru__ru__ru__ru)）の成果です。NatuRustはその移植です。
 
 コード、係数、FEMの変位のすべてが [MIT](LICENSE) です。
 Copyright (c) 2026 るー（X: [@ru__ru__ru__ru](https://x.com/ru__ru__ru__ru)）
