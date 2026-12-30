@@ -1,37 +1,49 @@
-# NatuPy
+# NatuRust
 
-**Natural Breast Motion Physics in Python**
+**Natural Breast Motion Physics in Rust**
 
-The science of natural breast motion. NatuPy is a Python library that reproduces the natural breast motion of 3D avatars
-with lightweight equations, based on finite-deformation finite element analysis (FEM).
+NatuRust is a Rust port of [NatuPy](https://github.com/mino-minomushi/NatuPy) by るー. It reproduces the natural breast
+motion of 3D avatars with lightweight equations, based on finite-deformation finite element analysis (FEM). It can be
+used from Rust, from Python (package `naturust`) and from the command line.
 
-![FEM displacement in running as a colour contour, with the 19 points of NatuPy as white dots](docs/banner.png)
+![NatuRust: the surface mesh and the 19 computed points, coloured by distance from the standing position](docs/banner-naturust.png)
 
-Give it the motion of the thorax; it returns the displacement of 19 points on the breast surface. It replaces minutes of
-FEM with about 1 ms per frame. For adult bodies only.
+Give it the motion of the thorax; it returns the displacement of 19 points on the breast surface. One step takes about
+3 µs on an Apple M2. For adult bodies only.
 
-[日本語の説明](README.ja.md) · **[How to use it](docs/USAGE.md)** · [Equations](docs/MODEL.md) · **[Rust version](docs/RUST.md)** · **[Paper (PDF)](paper/NatuPy_paper_en.pdf)** ([Japanese](paper/NatuPy_paper_ja.pdf))
+[日本語の説明](README.ja.md) · **[How to use NatuRust](docs/RUST.md)** · [Model usage: axes and bones](docs/USAGE.md) · [Equations](docs/MODEL.md) · **[Paper (PDF)](paper/NatuPy_paper_en.pdf)** ([Japanese](paper/NatuPy_paper_ja.pdf))
 
-- Pure Python (3.9+), standard library only, no display needed
+![50 people with different sizes and bra conditions moving at once, drawn by tools/mesh_viewer.py](docs/viewer.gif)
+
+*50 people with different sizes, conditions and motion phases, drawn by `tools/mesh_viewer.py`. The surface between the
+19 points is an interpolation, not an FEM mesh.*
+
+- **Same equations and coefficients as NatuPy, about 200 times faster.** The results agree within 1e-9 mm
 - 9 sizes from 100 mL to **984.55 mL per breast (the largest size)** x 4 conditions (`none`, `bra`, `sports`, `bikini`)
 - `softness` and `damping` parameters for a stronger, longer sway
 - Causal: one call per frame, so it can run during playback
+- Many people or many frames at once: `run()`, `VertexMap` for mesh vertices, crowd demos and a mesh viewer
 
 > **Status: experimental (0.1.0).** The model was compared with FEM, **not with measurements on people**.
 > Do not use it for medical decisions or to claim the performance of a garment.
 
 ## Install
 
-```bash
-pip install git+https://github.com/mino-minomushi/NatuPy
-```
+You need [Rust](https://rustup.rs) 1.85 or later and Python 3.9 or later. **Nothing is published on crates.io or
+PyPI.** Install from this repository:
 
-To run the examples and the validation, clone the repository and run `pip install .` in it.
+```bash
+git clone https://github.com/takurot/NatuRust
+cd NatuRust
+python3 -m venv .venv
+. .venv/bin/activate
+pip install "./crates/naturust-py[numpy]"
+```
 
 ## Use
 
 ```python
-from natupy import SwayModel, drive_from_poses
+from naturust import SwayModel, drive_from_poses
 
 drives = drive_from_poses(positions, rotations, fps=60, loop=True)   # animated thorax
 model = SwayModel(400, "sports", adult=True, side="L")
@@ -40,12 +52,19 @@ for d in drives:
     print(moved["N3"])                          # tip: (left, up, forward)
 ```
 
-`python examples/character.py` runs the whole path from a chest bone to moved vertices. **[docs/USAGE.md](docs/USAGE.md)**
-explains every step: axes for Blender, Unity, Unreal and glTF, bone offsets, loops, applying the result, and
-troubleshooting. From the command line, a CSV goes in and a CSV comes out:
+Code written for NatuPy runs with `import naturust as natupy`. From Rust and for `run()` and `VertexMap`, see
+**[docs/RUST.md](docs/RUST.md)**. `python tools/with_naturust.py examples/character.py` runs the whole path from a chest
+bone to moved vertices, and [docs/USAGE.md](docs/USAGE.md) explains every step: axes for Blender, Unity, Unreal and
+glTF, bone offsets, loops and troubleshooting. From the command line, a CSV goes in and a CSV comes out:
 
 ```bash
-natupy validation/run_unseen.csv --volume 400 --condition bra --adult -o out.csv
+cargo run --release -p naturust-cli -- validation/run_unseen.csv --volume 400 --condition bra --adult -o out.csv
+```
+
+To watch the motion, write a self-contained page and open it in a browser (`--people 1` to 120, 64 by default):
+
+```bash
+python tools/mesh_viewer.py --adult -o mesh.html
 ```
 
 ### Input
@@ -98,7 +117,7 @@ Vertical range of the tip in one running cycle (mm, FEM → model). Only the "un
 In a gentle dance, all nine sizes were compared. Over the 21 size and condition pairs that had not been evaluated before
 on motion outside the fit, the mean error was 0.61 mm (RMSE over 19 points) and 0.59 mm (tip range).
 
-`python validation/validate.py` recomputes all 52 comparisons from the FEM displacements in `validation/fem/`
+`python tools/with_naturust.py validation/validate.py` recomputes all 52 comparisons from the FEM displacements in `validation/fem/`
 ([results](validation/results.csv)).
 
 ### Limits
@@ -112,32 +131,9 @@ on motion outside the fit, the mean error was 0.61 mm (RMSE over 19 points) and 
   smaller at 30 fps. Use 60 fps or more.
 - The FEM used one adult body shape, one set of material values and a coarse mesh. People differ.
 
-## Rust version (NatuRust)
+## Speed
 
-This fork, NatuRust, computes the same model in Rust. It can be used from Rust, from Python (package `naturust`), and
-from the command line. **[How to use it](docs/RUST.md)**
-
-- **Same results, faster.** The equations and coefficients are unchanged. The results agree with the Python version
-  within 1e-9 mm, so **the accuracy against FEM is unchanged**: everything in [How close is it to FEM?](#how-close-is-it-to-fem)
-  and [Limits](#limits) applies as it is.
-- **Drop-in for Python.** `import naturust as natupy` runs the code above. `run()` computes many frames at once from
-  NumPy arrays.
-- **Mesh vertices.** `VertexMap` spreads the displacement of the 19 points over any number of vertices, as
-  `examples/character.py` does. It makes the surface smooth, but it adds no accuracy and no detail between the 19 points.
-- **Crowds.** Two demos compute many people at once: `tools/crowd_demo.py` plays Python and Rust side by side, and
-  `crowd.rs` finds how many people fit in one 60 fps frame.
-
-```bash
-git clone https://github.com/takurot/NatuRust
-cd NatuRust
-python3 -m venv .venv
-. .venv/bin/activate
-pip install "./crates/naturust-py[numpy]"
-```
-
-This needs Rust 1.85 or later. **Nothing is published on crates.io or PyPI.** Install from this repository.
-
-Measured on an Apple M2 (8 cores), macOS 27.2, rustc 1.92.0, Python 3.11.2, release builds, with other programs running.
+Apple M2 (8 cores), macOS 27.2, rustc 1.92.0, Python 3.11.2, release builds, with other programs running.
 [Conditions and how to measure](docs/RUST.md#7-speed)
 
 | | NatuPy | NatuRust |
@@ -147,12 +143,8 @@ Measured on an Apple M2 (8 cores), macOS 27.2, rustc 1.92.0, Python 3.11.2, rele
 | People computed within one 60 fps frame (16.7 ms), no drawing | about 12 | about 2,560 on 1 thread; about 9,000 to 11,000 on 8 threads |
 | Spreading one frame over 10,000 vertices, with rotation | | 108 µs |
 
-The Rust version is also experimental, compared with FEM only and not with measurements on people, and for adult bodies
-only: every entry point requires the same confirmation (`adult=True`, `true` in Rust, `--adult`).
-CI tests Linux and Windows. macOS is not in CI for now (issue #34) and was checked by hand on an Apple M2.
-
-Not included: new sizes, conditions or physics, more points in the model (these need new FEM data), a GPU version,
-WebAssembly, and a C interface for engines such as Unity and Unreal.
+The speed does not change the accuracy against FEM. Not included: new sizes, conditions or physics, more points in the
+model (these need new FEM data), a GPU version, WebAssembly, and a C interface for engines such as Unity and Unreal.
 
 ## Paper
 
@@ -161,14 +153,14 @@ The derivation, the fitting procedure and the full validation are described in a
 > るー, "Nonlinear Reduced-Order Fitting and Verification of FEM-Based Breast Surface Displacement for 3D Avatars",
 > 29 December 2026. [English](paper/NatuPy_paper_en.pdf) · [Japanese](paper/NatuPy_paper_ja.pdf)
 
-| In the paper | In NatuPy |
+| In the paper | In NatuPy and NatuRust |
 |---|---|
 | individual formula (個別式) | `SwayModel` with the standard `softness=1`, `damping=1` |
 | new / legacy running input | `validation/run_unseen.csv` / `run_fitted.csv` |
 | first-eval; tuned; additional and previously evaluated (dance) | `unseen`; `fitted`; `development` in `validation/results.csv` |
 | bare, bra, sports bra, bikini | `none`, `bra`, `sports`, `bikini` |
 
-The interpolation between the nine sizes (`coeff_root`) in the paper is not part of NatuPy.
+The interpolation between the nine sizes (`coeff_root`) in the paper is not part of NatuPy or NatuRust.
 
 ## Adults only
 
@@ -177,15 +169,22 @@ This is a request from the authors and not an extra condition on the license.
 
 ## Development
 
+The Python reference, NatuPy, stays in `src/natupy/` as the standard of comparison.
+
 ```bash
-pip install pytest
-pytest
-python validation/validate.py --check
+pip install . pytest
+pytest tests
+cargo test --workspace
+python tools/with_naturust.py validation/validate.py --check
 ```
 
-The tests compare all 36 cases with the output of the original research code (agreement within 1e-6 mm).
+The tests compare all 36 cases with the output of the original research code (agreement within 1e-6 mm). CI tests Linux
+and Windows. macOS is not in CI for now (issue #34) and is checked by hand on an Apple M2.
 
-## License
+## Credits and license
+
+NatuPy, the model, its coefficients, the FEM data and the paper are the work of るー
+([@ru__ru__ru__ru](https://x.com/ru__ru__ru__ru) on X). NatuRust is a port of it.
 
 [MIT](LICENSE), for the code, the coefficients and the FEM displacements.
 Copyright (c) 2026 るー ([@ru__ru__ru__ru](https://x.com/ru__ru__ru__ru) on X)
