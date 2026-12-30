@@ -144,7 +144,7 @@ Measured on an Apple M2 (8 cores), macOS 27.2, rustc 1.92.0, Python 3.11.2, rele
 |---|---|---|
 | One step, 400 mL `none`, 60 Hz | 663 µs | 2.95 µs from Rust (225 times faster); 5.33 µs with `step()` from Python |
 | One person (two models) per frame, in the crowd | 1.36 ms | 6.19 µs (about 220 times faster) |
-| People in one 60 fps frame (16.7 ms) | about 12 | about 2,560 on 1 thread; about 9,000 to 11,000 on 8 threads |
+| People computed within one 60 fps frame (16.7 ms), no drawing | about 12 | about 2,560 on 1 thread; about 9,000 to 11,000 on 8 threads |
 | Spreading one frame over 10,000 vertices, with rotation | | 108 µs |
 
 The Rust version is also experimental, compared with FEM only and not with measurements on people, and for adult bodies
