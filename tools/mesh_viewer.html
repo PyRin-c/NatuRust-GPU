@@ -228,9 +228,8 @@ function resize() {
     node.style.top = `${Math.floor(i / layout.columns) * h}%`;
     node.style.width = `${w}%`;
   });
+  redrawView();
 }
-new ResizeObserver(resize).observe(document.getElementById("stage"));
-resize();
 
 gl.enable(gl.DEPTH_TEST);
 gl.enable(gl.BLEND);
@@ -279,26 +278,59 @@ function draw() {
 const status = document.getElementById("status");
 const meter = { fps: 0, count: 0, since: null };
 window.meshViewer = meter;
+let request = null, viewChanged = false;
+
+function scheduleDraw() {
+  if (request === null) request = requestAnimationFrame(tick);
+}
+
+function redrawView() {
+  viewChanged = true;
+  scheduleDraw();
+}
+
+function updateStatus() {
+  const playback = playing ? `${meter.fps.toFixed(0)} fps drawn` : "paused";
+  status.textContent = `${people} ${people === 1 ? "person" : "people"} · frame ${frame + 1}/${data.frames} · ${playback}`;
+}
+
 function tick(now) {
+  request = null;
+  if (!playing && !viewChanged) return;
   if (playing) {
     if (clock === null) clock = now - frame * 1000 / data.fps;
     frame = Math.round((now - clock) * data.fps / 1000) % data.frames;
+    if (meter.since === null) meter.since = now;
+    else meter.count++;
+    if (now - meter.since >= 1000) {
+      meter.fps = meter.count * 1000 / (now - meter.since);
+      meter.count = 0; meter.since = now;
+    }
+    scheduleDraw();
   }
+  viewChanged = false;
   draw();
-  if (meter.since === null) meter.since = now;
-  else meter.count++;
-  if (now - meter.since >= 1000) {
-    meter.fps = meter.count * 1000 / (now - meter.since);
-    meter.count = 0; meter.since = now;
-  }
-  status.textContent = `${people} ${people === 1 ? "person" : "people"} · frame ${frame + 1}/${data.frames} · ${meter.fps.toFixed(0)} fps drawn`;
-  requestAnimationFrame(tick);
+  updateStatus();
 }
-requestAnimationFrame(tick);
 
-document.getElementById("play").onclick = () => { playing = true; };
-document.getElementById("stop").onclick = () => { playing = false; clock = null; };
-document.getElementById("reset").onclick = () => { yaw = view0.yaw; pitch = view0.pitch; };
+new ResizeObserver(resize).observe(document.getElementById("stage"));
+resize();
+
+document.getElementById("play").onclick = () => {
+  playing = true;
+  scheduleDraw();
+};
+document.getElementById("stop").onclick = () => {
+  playing = false;
+  clock = null;
+  meter.fps = 0; meter.count = 0; meter.since = null;
+  updateStatus();
+};
+document.getElementById("reset").onclick = () => {
+  yaw = view0.yaw;
+  pitch = view0.pitch;
+  redrawView();
+};
 let drag = null;
 canvas.addEventListener("pointerdown", e => {
   if (drag) return;
@@ -324,6 +356,7 @@ canvas.addEventListener("pointermove", e => {
   yaw += (e.clientX - drag.x) * 0.008;
   pitch = Math.max(-1.4, Math.min(1.4, pitch + (e.clientY - drag.y) * 0.008));
   drag.x = e.clientX; drag.y = e.clientY;
+  redrawView();
 });
 </script>
 </body>
