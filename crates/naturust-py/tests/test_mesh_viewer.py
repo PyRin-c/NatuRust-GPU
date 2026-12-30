@@ -3,6 +3,7 @@ import base64
 import importlib.util
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -165,5 +166,18 @@ def test_output_cannot_overwrite_the_page_template(tmp_path):
     before = template.read_bytes()
     done = subprocess.run([sys.executable, str(TOOL), "--adult", "-o", "mesh_viewer.html"], capture_output=True,
                           text=True, cwd=TOOL.parent)
+    assert done.returncode == 2
+    assert template.read_bytes() == before
+
+
+def test_output_cannot_overwrite_the_template_through_a_hard_link(tmp_path):
+    template = TOOL.with_name("mesh_viewer.html")
+    before = template.read_bytes()
+    alias = tmp_path / "mesh.html"
+    try:
+        os.link(template, alias)
+    except OSError:
+        pytest.skip("hard links are not available here")
+    done, _ = run(tmp_path, "--adult")
     assert done.returncode == 2
     assert template.read_bytes() == before
