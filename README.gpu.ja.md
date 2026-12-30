@@ -32,6 +32,18 @@
 cargo test -p naturust -p naturust-gpu -- --nocapture
 ```
 
+### インタラクティブ GUI（RTX 5080 並列限界検証・ライブ可視化）
+
+ビルド済みの `gpu_gui.exe` を使うと、ブラウザ上で **CUDA / Vulkan / CPU の切替、同時実行人数（64人〜20万人+）、モーション種別、`softness`/`damping` 調整、リアルタイム VRAM 監視、並列ヒートマップ＋3D 19 点表示、60fps/90fps VR 自動スケーリング計測** をまとめて確認できます（起動時は VRAM 未確保、「VRAM 解放」ボタンでいつでも返却可能）。
+
+```powershell
+# 1コマンド起動（ブラウザ自動オープン）
+.\scripts\launch-gpu-gui.ps1
+
+# または直接実行
+cargo run --release -p naturust-gpu --example gpu_gui -- --adult --port 8765 --open
+```
+
 ### 群衆ベンチマーク（CUDA / Vulkan / CPU 比較）
 
 ```powershell

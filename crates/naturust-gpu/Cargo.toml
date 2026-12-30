@@ -19,3 +19,6 @@ naturust = { path = "../naturust" }
 
 [[example]]
 name = "gpu_crowd"
+
+[[example]]
+name = "gpu_gui"
