@@ -10,7 +10,7 @@ with lightweight equations, based on finite-deformation finite element analysis 
 Give it the motion of the thorax; it returns the displacement of 19 points on the breast surface. It replaces minutes of
 FEM with about 1 ms per frame. For adult bodies only.
 
-[日本語の説明](README.ja.md) · **[How to use it](docs/USAGE.md)** · [Equations](docs/MODEL.md) · **[Paper (PDF)](paper/NatuPy_paper_en.pdf)** ([Japanese](paper/NatuPy_paper_ja.pdf))
+[日本語の説明](README.ja.md) · **[How to use it](docs/USAGE.md)** · [Equations](docs/MODEL.md) · **[Rust version](docs/RUST.md)** · **[Paper (PDF)](paper/NatuPy_paper_en.pdf)** ([Japanese](paper/NatuPy_paper_ja.pdf))
 
 - Pure Python (3.9+), standard library only, no display needed
 - 9 sizes from 100 mL to **984.55 mL per breast (the largest size)** x 4 conditions (`none`, `bra`, `sports`, `bikini`)
@@ -112,38 +112,47 @@ on motion outside the fit, the mean error was 0.61 mm (RMSE over 19 points) and 
   smaller at 30 fps. Use 60 fps or more.
 - The FEM used one adult body shape, one set of material values and a coarse mesh. People differ.
 
-## Rust version (planned)
+## Rust version (NatuRust)
 
-This fork, NatuRust, plans to port NatuPy to Rust. **The port is not available yet**: everything above describes the
-Python version, which stays in the repository as the reference.
+This fork, NatuRust, computes the same model in Rust. It can be used from Rust, from Python (package `naturust`), and
+from the command line. **[How to use it](docs/RUST.md)**
 
-**Goals**
+- **Same results, faster.** The equations and coefficients are unchanged. The results agree with the Python version
+  within 1e-9 mm, so **the accuracy against FEM is unchanged**: everything in [How close is it to FEM?](#how-close-is-it-to-fem)
+  and [Limits](#limits) applies as it is.
+- **Drop-in for Python.** `import naturust as natupy` runs the code above. `run()` computes many frames at once from
+  NumPy arrays.
+- **Mesh vertices.** `VertexMap` spreads the displacement of the 19 points over any number of vertices, as
+  `examples/character.py` does. It makes the surface smooth, but it adds no accuracy and no detail between the 19 points.
+- **Crowds.** Two demos compute many people at once: `tools/crowd_demo.py` plays Python and Rust side by side, and
+  `crowd.rs` finds how many people fit in one 60 fps frame.
 
-- **Same results, much faster.** The equations and coefficients do not change. The target is a difference of less than
-  1e-9 mm from the Python version.
-- **Many characters and large batches.** One or two characters at 60 fps already run in Python. The port is for crowds,
-  processing many motions, and parameter searches.
-- **Use from Rust and from Python.** A Rust library, a command-line program, and a Python package named `naturust` with the
-  same API as `natupy`, plus a `run()` call that processes many frames at once.
-- **Mesh vertices.** Spread the displacement of the 19 points over any number of vertices, as `examples/character.py` does.
+```bash
+git clone https://github.com/takurot/NatuRust
+cd NatuRust
+python3 -m venv .venv
+. .venv/bin/activate
+pip install "./crates/naturust-py[numpy]"
+```
 
-An early prototype gave these times for one step (400 mL, `none`, 60 fps, Apple M2):
+This needs Rust 1.85 or later. **Nothing is published on crates.io or PyPI.** Install from this repository.
 
-| | Time per step |
-|---|---|
-| NatuPy, Python 3.14 | 622 µs |
-| Rust prototype, called from Rust | 2.84 µs (about 220 times faster) |
+Measured on an Apple M2 (8 cores), macOS 27.2, rustc 1.92.0, Python 3.11.2, release builds, with other programs running.
+[Conditions and how to measure](docs/RUST.md#7-speed)
 
-Spreading one frame over 10,000 vertices took about 0.26 ms in a separate prototype.
+| | NatuPy | NatuRust |
+|---|---|---|
+| One step, 400 mL `none`, 60 Hz | 663 µs | 2.95 µs from Rust (225 times faster); 5.33 µs with `step()` from Python |
+| One person (two models) per frame, in the crowd | 1.36 ms | 6.19 µs (about 220 times faster) |
+| People computed within one 60 fps frame (16.7 ms), no drawing | about 12 | about 2,560 on 1 thread; about 9,000 to 11,000 on 8 threads |
+| Spreading one frame over 10,000 vertices, with rotation | | 108 µs |
 
-**Not goals**
+The Rust version is also experimental, compared with FEM only and not with measurements on people, and for adult bodies
+only: every entry point requires the same confirmation (`adult=True`, `true` in Rust, `--adult`).
+CI tests Linux and Windows. macOS is not in CI for now (issue #34) and was checked by hand on an Apple M2.
 
-- **Better accuracy.** The port has the same differences from FEM as the Python version. The vertex feature makes the
-  surface smoother, but adds no detail between the 19 points.
-- New sizes, conditions or physics, and more points in the model itself. These need new FEM data.
-- A GPU version, WebAssembly, and a C interface for engines such as Unity and Unreal.
-
-The port is also for adult bodies only, and will require the same confirmation.
+Not included: new sizes, conditions or physics, more points in the model (these need new FEM data), a GPU version,
+WebAssembly, and a C interface for engines such as Unity and Unreal.
 
 ## Paper
 
